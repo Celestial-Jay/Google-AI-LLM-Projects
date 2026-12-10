@@ -1,0 +1,242 @@
+import math
+import sys
+
+import numpy as np
+import pygame
+
+# ----------------------------- configuration ------------------------------
+W, H = 1100, 720            # window size
+RW, RH = W // 2, H // 2     # internal render resolution (upscaled for glow)
+L = 5.12                    # simulation box size (world units)
+M = 256                     # gravity grid resolution (M x M)
+CELL = L / M
+G = 1.0
+DT = 0.011                  # physics timestep
+SUBSTEPS = 2                # physics steps per frame
+SOFT = 1.3 * CELL           # gravity smoothing length
+MAX_GALAXIES = 3
+TRAIL = 0.82                # 0 = no trails, closer to 1 = longer trails
+MOUSE_STRENGTH = 2.2
+
+PALETTES = [
+    (np.array([1.00, 0.76, 0.40]), np.array([0.40, 0.60, 1.00])),  # gold -> blue
+    (np.array([1.00, 0.40, 0.62]), np.array([0.30, 1.00, 0.92])),  # pink -> cyan
+    (np.array([0.62, 1.00, 0.50]), np.array([0.80, 0.42, 1.00])),  # lime -> violet
+]
+
+rng = np.random.default_rng()
+
+# ------------------- Poisson solver setup (FFT, 2D gravity) -------------------
+KX = (2 * np.pi * np.fft.fftfreq(M, d=CELL))[:, None]
+KY = (2 * np.pi * np.fft.rfftfreq(M, d=CELL))[None, :]
+K2 = KX ** 2 + KY ** 2
+K2[0, 0] = 1.0
+GREEN = -2 * np.pi * G / K2 * np.exp(-0.5 * K2 * SOFT ** 2)
+GREEN[0, 0] = 0.0
+
+
+def accel(pos, m):
+    """Gravitational acceleration on every particle via particle-mesh method."""
+    fx = (pos[:, 0] + L / 2) / CELL - 0.5
+    fy = (pos[:, 1] + L / 2) / CELL - 0.5
+    i0 = np.floor(fx).astype(np.int64)
+    j0 = np.floor(fy).astype(np.int64)
+    dx, dy = fx - i0, fy - j0
+    i1, j1 = (i0 + 1) % M, (j0 + 1) % M
+    i0, j0 = i0 % M, j0 % M
+    w00, w10 = (1 - dx) * (1 - dy), dx * (1 - dy)
+    w01, w11 = (1 - dx) * dy, dx * dy
+
+    rho = np.zeros(M * M)
+    for idx, w in ((i0 * M + j0, w00), (i1 * M + j0, w10),
+                   (i0 * M + j1, w01), (i1 * M + j1, w11)):
+        rho += np.bincount(idx, weights=w * m, minlength=M * M)
+    rho = rho.reshape(M, M) / CELL ** 2
+
+    phik = np.fft.rfft2(rho) * GREEN
+    ax = np.fft.irfft2(-1j * KX * phik, s=(M, M))
+    ay = np.fft.irfft2(-1j * KY * phik, s=(M, M))
+
+    def gather(f):
+        return f[i0, j0] * w00 + f[i1, j0] * w10 + f[i0, j1] * w01 + f[i1, j1] * w11
+
+    return np.stack((gather(ax), gather(ay)), axis=1)
+
+
+# ------------------------------ galaxy creation -------------------------------
+def make_galaxy(n, center, bulk, spin, Mc, Md, s, palette):
+    """A spiral galaxy: central black hole + exponential disk on near-circular orbits."""
+    r = np.clip(rng.gamma(2.0, s, n), 0.05, 5.5 * s)
+    arm = rng.integers(0, 2, n) * math.pi
+    theta = arm - spin * 2.6 * np.log1p(r / (0.6 * s)) + rng.normal(0, 0.32, n)
+    scatter = rng.random(n) < 0.22
+    theta[scatter] = rng.uniform(0, 2 * math.pi, scatter.sum())
+
+    frac = 1 - np.exp(-r / s) * (1 + r / s)                 # disk mass enclosed
+    a_r = G * (Mc * r / (r * r + 0.05 ** 2) + Md * frac / r)
+    vc = np.sqrt(r * a_r)
+
+    er = np.stack((np.cos(theta), np.sin(theta)), axis=1)
+    et = np.stack((-np.sin(theta), np.cos(theta)), axis=1)
+    tang = spin * (vc + rng.normal(0, 0.10, n))
+    radial = rng.normal(0, 0.08, n)
+
+    pos = np.asarray(center) + er * r[:, None]
+    vel = np.asarray(bulk) + er * radial[:, None] + et * tang[:, None]
+
+    inner, outer = palette
+    t = np.clip(r / (3.5 * s), 0, 1)[:, None]
+    col = (inner * (1 - t) + outer * t) * rng.uniform(0.6, 1.5, (n, 1)) * 0.11
+
+    # the black hole goes first
+    pos = np.vstack((np.asarray(center)[None, :], pos))
+    vel = np.vstack((np.asarray(bulk)[None, :], vel))
+    m = np.concatenate(([Mc], np.full(n, Md / n)))
+    col = np.vstack((np.array([[5.0, 4.5, 4.0]]), col))
+    bh = np.zeros(n + 1, dtype=bool)
+    bh[0] = True
+    return pos, vel, m, col, bh
+
+
+def add_galaxy(S, galaxy):
+    pos, vel, m, col, bh = galaxy
+    gid = np.full(len(m), S["next"], dtype=np.int64)
+    S["next"] += 1
+    if S["pos"] is None:
+        S["pos"], S["vel"], S["m"], S["col"], S["bh"], S["gid"] = pos, vel, m, col, bh, gid
+    else:
+        S["pos"] = np.vstack((S["pos"], pos))
+        S["vel"] = np.vstack((S["vel"], vel))
+        S["m"] = np.concatenate((S["m"], m))
+        S["col"] = np.vstack((S["col"], col))
+        S["bh"] = np.concatenate((S["bh"], bh))
+        S["gid"] = np.concatenate((S["gid"], gid))
+    if len(np.unique(S["gid"])) > MAX_GALAXIES:
+        keep = S["gid"] != S["gid"].min()
+        for k in ("pos", "vel", "m", "col", "bh", "gid"):
+            S[k] = S[k][keep]
+
+
+def new_sim():
+    S = {"pos": None, "next": 0}
+    add_galaxy(S, make_galaxy(20000, (0.0, 0.0), (0.0, 0.0), 1, 1.0, 0.30, 0.26, PALETTES[0]))
+    return S
+
+
+def spawn_intruder(S):
+    target = S["pos"][S["bh"]].mean(axis=0)
+    ang = rng.uniform(0, 2 * math.pi)
+    u = np.array([math.cos(ang), math.sin(ang)])
+    perp = np.array([-u[1], u[0]])
+    center = target + 1.9 * u
+    bulk = -u * 0.55 + perp * rng.uniform(-0.28, 0.28)
+    spin = rng.choice([-1, 1])
+    pal = PALETTES[S["next"] % len(PALETTES)]
+    add_galaxy(S, make_galaxy(14000, center, bulk, spin, 0.55, 0.20, 0.20, pal))
+
+
+# ----------------------------------- main -------------------------------------
+def main():
+    pygame.init()
+    screen = pygame.display.set_mode((W, H))
+    pygame.display.set_caption("Galactic Collider  -  particle-mesh N-body in real time")
+    clock = pygame.time.Clock()
+    font = pygame.font.Font(None, 22)
+
+    # static background starfield
+    bg = pygame.Surface((W, H))
+    for _ in range(320):
+        b = int(rng.integers(25, 110))
+        bg.set_at((int(rng.integers(0, W)), int(rng.integers(0, H))), (b, b, min(255, b + 25)))
+
+    S = new_sim()
+    trail = np.zeros((3, RH * RW), dtype=np.float32)
+    zoom, cam, follow, show_hud = 1.0, np.zeros(2), True, True
+
+    while True:
+        for e in pygame.event.get():
+            if e.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            elif e.type == pygame.KEYDOWN:
+                if e.key == pygame.K_ESCAPE:
+                    pygame.quit()
+                    sys.exit()
+                elif e.key == pygame.K_SPACE:
+                    spawn_intruder(S)
+                elif e.key == pygame.K_r:
+                    S = new_sim()
+                    cam[:] = 0
+                    zoom = 1.0
+                elif e.key == pygame.K_f:
+                    follow = not follow
+                elif e.key == pygame.K_h:
+                    show_hud = not show_hud
+            elif e.type == pygame.MOUSEWHEEL:
+                zoom = float(np.clip(zoom * 1.12 ** e.y, 0.3, 10))
+
+        scale = (H / 3.6) * zoom
+        mx, my = pygame.mouse.get_pos()
+        buttons = pygame.mouse.get_pressed()
+        mouse_world = np.array([cam[0] + (mx - W / 2) / scale, cam[1] - (my - H / 2) / scale])
+
+        pos, vel, m, bh = S["pos"], S["vel"], S["m"], S["bh"]
+        for _ in range(SUBSTEPS):
+            a = accel(pos, m)
+            if buttons[0] or buttons[2]:
+                d = mouse_world - pos
+                r2 = (d ** 2).sum(axis=1, keepdims=True) + 0.01
+                sign = 1.0 if buttons[0] else -1.0
+                pull = sign * MOUSE_STRENGTH * d / r2
+                pull[bh] = 0
+                a += pull
+            vel += a * DT
+            pos += vel * DT
+
+        if follow:
+            cam += (pos[bh].mean(axis=0) - cam) * 0.04
+
+        # ------------------------------ rendering ------------------------------
+        rs = scale / 2
+        sx = ((pos[:, 0] - cam[0]) * rs + RW / 2).astype(np.int32)
+        sy = (RH / 2 - (pos[:, 1] - cam[1]) * rs).astype(np.int32)
+        ok = (sx >= 0) & (sx < RW) & (sy >= 0) & (sy < RH)
+        flat = sy[ok] * RW + sx[ok]
+        cols = S["col"][ok]
+        trail *= TRAIL
+        for c in range(3):
+            trail[c] += np.bincount(flat, weights=cols[:, c], minlength=RH * RW)
+
+        img = (255 * (1 - np.exp(-trail))).astype(np.uint8).reshape(3, RH, RW)
+        small = pygame.surfarray.make_surface(np.ascontiguousarray(img.transpose(2, 1, 0)))
+        big = pygame.transform.smoothscale(small, (W, H))
+        b1 = pygame.transform.smoothscale(
+            pygame.transform.smoothscale(small, (RW // 5, RH // 5)), (W, H))
+        b2 = pygame.transform.smoothscale(
+            pygame.transform.smoothscale(small, (RW // 16, RH // 16)), (W, H))
+        for _ in range(2):
+            big.blit(b1, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+        for _ in range(3):
+            big.blit(b2, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+
+        screen.blit(bg, (0, 0))
+        screen.blit(big, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+
+        if buttons[0] or buttons[2]:
+            pygame.draw.circle(screen, (255, 255, 255), (mx, my), 18, 1)
+
+        if show_hud:
+            lines = [
+                f"{clock.get_fps():4.0f} fps   {len(m):,} bodies   {len(np.unique(S['gid']))} galaxies",
+                "LMB attract | RMB repel | wheel zoom | SPACE new galaxy",
+                "R reset | F follow camera | H hide this | ESC quit",
+            ]
+            for i, t in enumerate(lines):
+                screen.blit(font.render(t, True, (190, 205, 235)), (14, 12 + 20 * i))
+
+        pygame.display.flip()
+        clock.tick(60)
+
+
+if __name__ == "__main__":
+    main()

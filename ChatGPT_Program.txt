@@ -1,0 +1,1448 @@
+
+import math
+import random
+import sys
+
+try:
+    import pygame
+except ImportError:
+    print("Missing dependency. Install it with:")
+    print("python -m pip install pygame")
+    raise SystemExit(1)
+
+
+# ============================================================
+# AFTERLIGHT: THE MEMORY ENGINE
+# A self-contained interactive sci-fi experience.
+# ============================================================
+
+pygame.init()
+
+WIDTH, HEIGHT = 1200, 760
+FPS = 60
+TAU = math.pi * 2
+
+screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.RESIZABLE)
+pygame.display.set_caption("AFTERLIGHT // The Memory Engine")
+
+clock = pygame.time.Clock()
+
+# Fonts
+font_tiny = pygame.font.SysFont("consolas", 12)
+font_small = pygame.font.SysFont("consolas", 15)
+font_medium = pygame.font.SysFont("consolas", 20)
+font_large = pygame.font.SysFont("consolas", 38, bold=True)
+font_title = pygame.font.SysFont("consolas", 72, bold=True)
+
+# Colors
+BLACK = (3, 5, 14)
+WHITE = (225, 244, 255)
+CYAN = (75, 225, 255)
+PURPLE = (177, 115, 255)
+PINK = (255, 115, 190)
+GOLD = (255, 205, 115)
+MINT = (115, 255, 207)
+
+PALETTE = [CYAN, PURPLE, PINK, GOLD, MINT]
+
+MEMORY_TEXTS = [
+    "The kitchen smelled like burnt toast. Daniel called it breakfast.",
+    "Rain stitched silver lines down the apartment window.",
+    "\"You're my favorite person,\" he said. He never made it sound small.",
+    "The sirens started. Daniel stayed long enough to get her out.",
+    "The last thing she heard: \"I'm home.\""
+]
+
+
+# ============================================================
+# GENERAL UTILITIES
+# ============================================================
+
+def clamp(value, low, high):
+    return max(low, min(high, value))
+
+
+def tint(color, factor):
+    return tuple(
+        clamp(int(component * factor), 0, 255)
+        for component in color
+    )
+
+
+def draw_text(surface, text, font, color, position, anchor="topleft"):
+    rendered = font.render(str(text), True, color)
+    rect = rendered.get_rect()
+
+    if anchor == "center":
+        rect.center = position
+    elif anchor == "midtop":
+        rect.midtop = position
+    elif anchor == "midright":
+        rect.midright = position
+    elif anchor == "midleft":
+        rect.midleft = position
+    else:
+        rect.topleft = position
+
+    surface.blit(rendered, rect)
+    return rect
+
+
+def add_glow(surface, position, color, radius):
+    """Draw a layered additive glow."""
+    x, y = int(position[0]), int(position[1])
+
+    for layer in range(8, 0, -1):
+        r = max(1, int(radius * layer / 3))
+        strength = 0.025 + (8 - layer) * 0.009
+        pygame.draw.circle(
+            surface,
+            tint(color, strength),
+            (x, y),
+            r
+        )
+
+
+def make_background(width, height):
+    """Generate a static procedural nebula background."""
+    background = pygame.Surface((width, height))
+
+    # Vertical color gradient
+    for y in range(height):
+        f = y / max(1, height - 1)
+
+        color = (
+            int(3 + 3 * f),
+            int(5 + 5 * f),
+            int(15 + 12 * f)
+        )
+
+        pygame.draw.line(
+            background,
+            color,
+            (0, y),
+            (width, y)
+        )
+
+    # Soft-colored nebulae
+    haze = pygame.Surface((width, height), pygame.SRCALPHA)
+
+    nebulae = [
+        (width * 0.28, height * 0.40, 310, (35, 15, 100)),
+        (width * 0.77, height * 0.65, 280, (0, 65, 90)),
+        (width * 0.53, height * 0.28, 210, (65, 15, 80))
+    ]
+
+    for x, y, max_radius, color in nebulae:
+        x, y = int(x), int(y)
+
+        for i in range(60, 0, -1):
+            radius = int(max_radius * i / 60)
+            alpha = int(2 + (60 - i) * 0.48)
+
+            pygame.draw.circle(
+                haze,
+                (*color, alpha),
+                (x, y),
+                radius
+            )
+
+    background.blit(haze, (0, 0))
+
+    # Subtle technical grid
+    for x in range(0, width, 80):
+        pygame.draw.line(
+            background,
+            (10, 18, 34),
+            (x, 0),
+            (x, height)
+        )
+
+    for y in range(0, height, 80):
+        pygame.draw.line(
+            background,
+            (10, 18, 34),
+            (0, y),
+            (width, y)
+        )
+
+    return background
+
+
+def make_stars(count=190):
+    return [
+        (
+            random.random(),
+            random.random(),
+            random.uniform(0.3, 1.0),
+            random.random() * TAU
+        )
+        for _ in range(count)
+    ]
+
+
+# ============================================================
+# PARTICLE PHYSICS
+# ============================================================
+
+class Mote:
+    """A particle that orbits the central memory core."""
+
+    def __init__(self):
+        self.orbit_ratio = random.uniform(0.11, 0.44)
+        self.angle = random.uniform(0, TAU)
+
+        self.spin = random.choice([-1, 1]) * random.uniform(0.16, 0.40)
+
+        self.size = random.choice([1, 1, 1, 2])
+        self.color = random.choice(PALETTE)
+
+        self.x = 0
+        self.y = 0
+        self.px = 0
+        self.py = 0
+
+        self.vx = 0
+        self.vy = 0
+
+        self.initialize_position(600, 380, 760)
+
+    def initialize_position(self, cx, cy, min_dimension):
+        radius = self.orbit_ratio * min_dimension
+
+        self.x = cx + math.cos(self.angle) * radius
+        self.y = cy + math.sin(self.angle) * radius * 0.66
+
+        self.px = self.x
+        self.py = self.y
+
+        self.vx = -math.sin(self.angle) * radius * self.spin
+        self.vy = math.cos(self.angle) * radius * self.spin * 0.66
+
+    def update(self, dt, cx, cy, min_dimension,
+               mouse_x, mouse_y, pull, push):
+
+        self.px = self.x
+        self.py = self.y
+
+        dx = self.x - cx
+        dy = self.y - cy
+
+        distance = max(1, math.hypot(dx, dy))
+        target_radius = self.orbit_ratio * min_dimension
+
+        # Target tangential velocity
+        desired_vx = -dy / distance * target_radius * self.spin
+        desired_vy = dx / distance * target_radius * self.spin
+
+        self.vx += (desired_vx - self.vx) * min(1, dt * 1.5)
+        self.vy += (desired_vy - self.vy) * min(1, dt * 1.5)
+
+        # Gentle radial spring
+        spring = (target_radius - distance) * 0.9
+
+        self.vx += dx / distance * spring * dt
+        self.vy += dy / distance * spring * dt
+
+        # Mouse interaction: gravity or repulsion
+        if pull or push:
+            mx = mouse_x - self.x
+            my = mouse_y - self.y
+            mouse_distance = max(12, math.hypot(mx, my))
+
+            if mouse_distance < 270:
+                influence = 1 - mouse_distance / 270
+                force = 850 * influence
+
+                direction = 1 if pull else -1
+
+                self.vx += mx / mouse_distance * force * direction * dt
+                self.vy += my / mouse_distance * force * direction * dt
+
+        self.vx *= 0.995
+        self.vy *= 0.995
+
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+
+        # Prevent runaway particles
+        if (
+            self.x < -100 or self.x > cx * 2 + 100
+            or self.y < -100 or self.y > cy * 2 + 100
+        ):
+            self.initialize_position(cx, cy, min_dimension)
+
+    def draw(self, surface):
+        color = tint(self.color, 0.70)
+
+        pygame.draw.line(
+            surface,
+            color,
+            (int(self.px), int(self.py)),
+            (int(self.x), int(self.y)),
+            1
+        )
+
+        pygame.draw.circle(
+            surface,
+            self.color,
+            (int(self.x), int(self.y)),
+            self.size
+        )
+
+
+# ============================================================
+# MEMORY NODES
+# ============================================================
+
+class MemoryNode:
+
+    def __init__(self, index, orbit_ratio, phase, speed, color):
+        self.index = index
+        self.orbit_ratio = orbit_ratio
+        self.phase = phase
+        self.speed = speed
+        self.color = color
+
+        self.x = 0
+        self.y = 0
+
+        self.progress = 0.0
+        self.collected = False
+
+    def update_position(self, time_value, cx, cy, min_dimension):
+        angle = self.phase + time_value * self.speed
+
+        radius = self.orbit_ratio * min_dimension
+
+        self.x = cx + math.cos(angle) * radius * 1.36
+        self.y = cy + math.sin(angle) * radius * 0.72
+
+    def draw(self, surface, glow_surface, time_value, target):
+
+        x, y = int(self.x), int(self.y)
+
+        pulse = 1 + math.sin(time_value * 3 + self.phase) * 0.12
+
+        if self.collected:
+            color = MINT
+            radius = 10
+        else:
+            color = self.color
+            radius = int(13 * pulse)
+
+        # Glow
+        add_glow(
+            glow_surface,
+            (x, y),
+            color,
+            19 if self.collected else 27
+        )
+
+        # Outer orbiting structure
+        pygame.draw.circle(
+            surface,
+            tint(color, 0.55),
+            (x, y),
+            radius + 9,
+            1
+        )
+
+        pygame.draw.circle(
+            surface,
+            color,
+            (x, y),
+            radius,
+            2
+        )
+
+        pygame.draw.circle(
+            surface,
+            WHITE,
+            (x, y),
+            max(3, radius // 3)
+        )
+
+        # Node label
+        label = f"ECHO {self.index + 1:02d}"
+
+        draw_text(
+            surface,
+            label,
+            font_tiny,
+            tint(color, 0.95),
+            (x, y - 34),
+            "center"
+        )
+
+        # Extraction progress
+        if self.progress > 0 and not self.collected:
+            rect = (
+                x - 25,
+                y - 25,
+                50,
+                50
+            )
+
+            pygame.draw.arc(
+                surface,
+                WHITE,
+                rect,
+                -math.pi / 2,
+                -math.pi / 2 + TAU * self.progress,
+                4
+            )
+
+        if target and target.index == self.index:
+            pygame.draw.circle(
+                surface,
+                WHITE,
+                (x, y),
+                35,
+                1
+            )
+
+
+def create_nodes():
+    specifications = [
+        (0.18, 0.2, 0.19, CYAN),
+        (0.29, 2.2, -0.15, PURPLE),
+        (0.40, 4.1, 0.12, PINK),
+        (0.46, 1.4, -0.10, GOLD),
+        (0.34, 5.3, 0.17, MINT)
+    ]
+
+    return [
+        MemoryNode(i, *specifications[i])
+        for i in range(len(specifications))
+    ]
+
+
+# ============================================================
+# PARTICLE EXPLOSIONS
+# ============================================================
+
+class Spark:
+
+    def __init__(self, x, y, color):
+        angle = random.uniform(0, TAU)
+        speed = random.uniform(45, 260)
+
+        self.x = x
+        self.y = y
+
+        self.px = x
+        self.py = y
+
+        self.vx = math.cos(angle) * speed
+        self.vy = math.sin(angle) * speed
+
+        self.life = random.uniform(0.55, 1.25)
+        self.max_life = self.life
+
+        self.color = color
+        self.size = random.choice([1, 2, 3])
+
+    def update(self, dt):
+        self.px = self.x
+        self.py = self.y
+
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+
+        self.vx *= 0.985
+        self.vy *= 0.985
+
+        self.life -= dt
+
+    def draw(self, surface):
+        fraction = clamp(self.life / self.max_life, 0, 1)
+        color = tint(self.color, fraction)
+
+        pygame.draw.line(
+            surface,
+            color,
+            (int(self.px), int(self.py)),
+            (int(self.x), int(self.y)),
+            self.size
+        )
+
+
+# ============================================================
+# ENERGY RIPPLES
+# ============================================================
+
+class Ripple:
+
+    def __init__(self, x, y, color):
+        self.x = x
+        self.y = y
+        self.radius = 5
+        self.life = 1.0
+        self.color = color
+
+    def update(self, dt):
+        self.radius += 210 * dt
+        self.life -= dt
+
+    def draw(self, surface):
+        if self.life <= 0:
+            return
+
+        color = tint(self.color, self.life)
+
+        pygame.draw.circle(
+            surface,
+            color,
+            (int(self.x), int(self.y)),
+            int(self.radius),
+            2
+        )
+
+
+# ============================================================
+# CENTRAL ENERGY CORE
+# ============================================================
+
+def draw_core(surface, glow_surface, cx, cy, time_value):
+
+    center = (int(cx), int(cy))
+
+    add_glow(glow_surface, center, CYAN, 90)
+
+    # Concentric rings
+    for i in range(4):
+        radius = 35 + i * 15
+
+        pygame.draw.circle(
+            surface,
+            (15 + i * 4, 42 + i * 5, 66 + i * 6),
+            center,
+            radius,
+            1
+        )
+
+    # Rotating technical segments
+    for i in range(48):
+        if i % 3 != 0:
+            continue
+
+        angle = time_value * 0.23 + i * TAU / 48
+
+        inner = 69
+        outer = 81
+
+        x1 = cx + math.cos(angle) * inner
+        y1 = cy + math.sin(angle) * inner
+
+        x2 = cx + math.cos(angle) * outer
+        y2 = cy + math.sin(angle) * outer
+
+        pygame.draw.line(
+            surface,
+            tint(CYAN, 0.7),
+            (int(x1), int(y1)),
+            (int(x2), int(y2)),
+            2
+        )
+
+    # Rotating hexagon
+    points = []
+
+    for i in range(6):
+        angle = time_value * 0.18 + i * TAU / 6
+
+        points.append((
+            int(cx + math.cos(angle) * 39),
+            int(cy + math.sin(angle) * 39)
+        ))
+
+    pygame.draw.polygon(
+        surface,
+        (8, 22, 38),
+        points
+    )
+
+    pygame.draw.polygon(
+        surface,
+        CYAN,
+        points,
+        2
+    )
+
+    # Central light
+    pulse = 1 + math.sin(time_value * 2.5) * 0.15
+
+    pygame.draw.circle(
+        surface,
+        tint(CYAN, 0.85),
+        center,
+        int(17 * pulse)
+    )
+
+    pygame.draw.circle(
+        surface,
+        WHITE,
+        center,
+        5
+    )
+
+
+# ============================================================
+# HUD
+# ============================================================
+
+def draw_hud(surface, width, height, nodes, toast, toast_timer,
+             show_help, target):
+
+    collected = sum(node.collected for node in nodes)
+
+    # Top-left terminal
+    pygame.draw.rect(
+        surface,
+        (5, 11, 25),
+        (22, 19, 300, 76),
+        border_radius=8
+    )
+
+    pygame.draw.rect(
+        surface,
+        (35, 82, 112),
+        (22, 19, 300, 76),
+        1,
+        border_radius=8
+    )
+
+    draw_text(
+        surface,
+        "NIGHTSHIFT // ARCHIVE TERMINAL",
+        font_small,
+        CYAN,
+        (39, 32)
+    )
+
+    draw_text(
+        surface,
+        "MEMORY RESTORATION PROTOCOL",
+        font_tiny,
+        (140, 166, 190),
+        (39, 59)
+    )
+
+    # Top-right progress
+    draw_text(
+        surface,
+        f"RECOVERED  {collected:02d} / 05",
+        font_medium,
+        WHITE,
+        (width - 35, 33),
+        "midright"
+    )
+
+    bar_width = 180
+    bar_rect = pygame.Rect(width - 215, 64, bar_width, 5)
+
+    pygame.draw.rect(surface, (20, 35, 53), bar_rect)
+
+    if collected:
+        filled = pygame.Rect(
+            bar_rect.x,
+            bar_rect.y,
+            int(bar_width * collected / 5),
+            bar_rect.height
+        )
+
+        pygame.draw.rect(surface, CYAN, filled)
+
+    # Memory slots
+    gap = 8
+    slot_width = min(160, (width - 100 - gap * 4) // 5)
+    total_width = slot_width * 5 + gap * 4
+    start_x = (width - total_width) // 2
+    slot_y = height - 58
+
+    for i, node in enumerate(nodes):
+        x = start_x + i * (slot_width + gap)
+
+        rect = pygame.Rect(x, slot_y, slot_width, 34)
+
+        bg = (9, 23, 37) if node.collected else (6, 11, 24)
+
+        pygame.draw.rect(
+            surface,
+            bg,
+            rect,
+            border_radius=5
+        )
+
+        color = MINT if node.collected else (65, 91, 116)
+
+        pygame.draw.rect(
+            surface,
+            tint(color, 0.65),
+            rect,
+            1,
+            border_radius=5
+        )
+
+        status = "STORED" if node.collected else "LOCKED"
+
+        draw_text(
+            surface,
+            f"0{i + 1}  {status}",
+            font_tiny,
+            color,
+            rect.center,
+            "center"
+        )
+
+    # Instructions
+    if show_help:
+        instruction = (
+            "HOLD LEFT CLICK ON AN ECHO TO EXTRACT"
+            "   |   P: PAUSE   H: HIDE HELP   F: FULLSCREEN   ESC: EXIT"
+        )
+
+        draw_text(
+            surface,
+            instruction,
+            font_tiny,
+            (112, 151, 177),
+            (width // 2, height - 87),
+            "center"
+        )
+
+    # Recovered memory transmission
+    if toast_timer > 0 and toast:
+        panel = pygame.Rect(
+            width // 2 - 370,
+            height - 157,
+            740,
+            54
+        )
+
+        pygame.draw.rect(
+            surface,
+            (5, 13, 28),
+            panel,
+            border_radius=7
+        )
+
+        pygame.draw.rect(
+            surface,
+            (44, 110, 133),
+            panel,
+            1,
+            border_radius=7
+        )
+
+        draw_text(
+            surface,
+            "INCOMING MEMORY TRANSMISSION",
+            font_tiny,
+            CYAN,
+            (panel.centerx, panel.y + 9),
+            "center"
+        )
+
+        draw_text(
+            surface,
+            toast,
+            font_small,
+            WHITE,
+            (panel.centerx, panel.y + 33),
+            "center"
+        )
+
+    # Target label
+    if target:
+        draw_text(
+            surface,
+            "SIGNAL ACQUIRED",
+            font_tiny,
+            CYAN,
+            (target.x, target.y + 47),
+            "center"
+        )
+
+
+# ============================================================
+# CROSSHAIR
+# ============================================================
+
+def draw_cursor(surface, mouse_x, mouse_y, active):
+
+    color = CYAN if active else (115, 160, 190)
+
+    pygame.draw.circle(
+        surface,
+        color,
+        (mouse_x, mouse_y),
+        11,
+        1
+    )
+
+    pygame.draw.circle(
+        surface,
+        WHITE,
+        (mouse_x, mouse_y),
+        2
+    )
+
+    pygame.draw.line(
+        surface,
+        color,
+        (mouse_x - 17, mouse_y),
+        (mouse_x - 6, mouse_y),
+        1
+    )
+
+    pygame.draw.line(
+        surface,
+        color,
+        (mouse_x + 6, mouse_y),
+        (mouse_x + 17, mouse_y),
+        1
+    )
+
+    pygame.draw.line(
+        surface,
+        color,
+        (mouse_x, mouse_y - 17),
+        (mouse_x, mouse_y - 6),
+        1
+    )
+
+    pygame.draw.line(
+        surface,
+        color,
+        (mouse_x, mouse_y + 6),
+        (mouse_x, mouse_y + 17),
+        1
+    )
+
+
+# ============================================================
+# TITLE SCREEN
+# ============================================================
+
+def draw_title(surface, width, height, time_value):
+
+    overlay = pygame.Surface((width, height), pygame.SRCALPHA)
+    overlay.fill((2, 4, 15, 155))
+    surface.blit(overlay, (0, 0))
+
+    pulse = 0.75 + 0.25 * math.sin(time_value * 2)
+
+    title_color = tint(CYAN, pulse)
+
+    draw_text(
+        surface,
+        "AFTERLIGHT",
+        font_title,
+        title_color,
+        (width // 2, int(height * 0.31)),
+        "center"
+    )
+
+    draw_text(
+        surface,
+        "THE MEMORY ENGINE",
+        font_medium,
+        PURPLE,
+        (width // 2, int(height * 0.39)),
+        "center"
+    )
+
+    pygame.draw.line(
+        surface,
+        (51, 102, 136),
+        (width // 2 - 180, int(height * 0.44)),
+        (width // 2 + 180, int(height * 0.44)),
+        1
+    )
+
+    draw_text(
+        surface,
+        "Five fragments remain. One person is waiting.",
+        font_medium,
+        WHITE,
+        (width // 2, int(height * 0.50)),
+        "center"
+    )
+
+    draw_text(
+        surface,
+        "Enter the archive. Recover what was erased.",
+        font_small,
+        (148, 183, 204),
+        (width // 2, int(height * 0.55)),
+        "center"
+    )
+
+    draw_text(
+        surface,
+        "HOLD LEFT CLICK ON A MEMORY NODE TO EXTRACT IT",
+        font_small,
+        CYAN,
+        (width // 2, int(height * 0.65)),
+        "center"
+    )
+
+    pulse_text = WHITE if int(time_value * 2) % 2 == 0 else CYAN
+
+    draw_text(
+        surface,
+        "PRESS SPACE OR CLICK TO BEGIN",
+        font_medium,
+        pulse_text,
+        (width // 2, int(height * 0.73)),
+        "center"
+    )
+
+    draw_text(
+        surface,
+        "A MEMORY RECOVERY EXPERIMENT  /  2089",
+        font_tiny,
+        (80, 111, 144),
+        (width // 2, int(height * 0.84)),
+        "center"
+    )
+
+
+# ============================================================
+# ENDING SCREEN
+# ============================================================
+
+def draw_ending(surface, width, height, time_value):
+
+    overlay = pygame.Surface((width, height), pygame.SRCALPHA)
+    overlay.fill((1, 3, 13, 185))
+    surface.blit(overlay, (0, 0))
+
+    pulse = 0.75 + 0.25 * math.sin(time_value * 1.5)
+
+    draw_text(
+        surface,
+        "MEMORY RESTORED",
+        font_large,
+        tint(CYAN, pulse),
+        (width // 2, int(height * 0.31)),
+        "center"
+    )
+
+    draw_text(
+        surface,
+        "HE HAS BEEN WAITING FOR YOU.",
+        font_medium,
+        WHITE,
+        (width // 2, int(height * 0.44)),
+        "center"
+    )
+
+    draw_text(
+        surface,
+        "DANIEL REYES  //  SIGNAL RECOVERED",
+        font_small,
+        PURPLE,
+        (width // 2, int(height * 0.52)),
+        "center"
+    )
+
+    pygame.draw.line(
+        surface,
+        (47, 103, 131),
+        (width // 2 - 190, int(height * 0.59)),
+        (width // 2 + 190, int(height * 0.59)),
+        1
+    )
+
+    draw_text(
+        surface,
+        "R: PLAY AGAIN     ESC: EXIT",
+        font_small,
+        CYAN,
+        (width // 2, int(height * 0.68)),
+        "center"
+    )
+
+
+# ============================================================
+# INITIALIZE THE WORLD
+# ============================================================
+
+background = make_background(WIDTH, HEIGHT)
+stars = make_stars()
+
+particles = [Mote() for _ in range(430)]
+
+nodes = create_nodes()
+
+sparks = []
+ripples = []
+
+glow_surface = pygame.Surface((WIDTH, HEIGHT))
+
+game_state = "title"
+
+elapsed = 0.0
+toast = ""
+toast_timer = 0.0
+show_help = True
+
+fullscreen = False
+running = True
+
+
+# ============================================================
+# MAIN GAME LOOP
+# ============================================================
+
+while running:
+
+    dt = min(clock.tick(FPS) / 1000.0, 0.033)
+
+    width, height = screen.get_size()
+
+    min_dimension = min(width, height)
+
+    cx = width / 2
+    cy = height / 2
+
+    mouse_x, mouse_y = pygame.mouse.get_pos()
+    mouse_buttons = pygame.mouse.get_pressed(3)
+
+    left_down = mouse_buttons[0]
+    right_down = mouse_buttons[2]
+
+    # --------------------------------------------------------
+    # EVENTS
+    # --------------------------------------------------------
+
+    for event in pygame.event.get():
+
+        if event.type == pygame.QUIT:
+            running = False
+
+        elif event.type == pygame.VIDEORESIZE:
+            if not fullscreen:
+                screen = pygame.display.set_mode(
+                    event.size,
+                    pygame.RESIZABLE
+                )
+
+                background = make_background(*screen.get_size())
+                glow_surface = pygame.Surface(screen.get_size())
+
+        elif event.type == pygame.KEYDOWN:
+
+            if event.key == pygame.K_ESCAPE:
+                running = False
+
+            elif event.key == pygame.K_SPACE:
+                if game_state == "title":
+                    game_state = "running"
+
+            elif event.key == pygame.K_f:
+
+                fullscreen = not fullscreen
+
+                if fullscreen:
+                    screen = pygame.display.set_mode(
+                        (0, 0),
+                        pygame.FULLSCREEN
+                    )
+                else:
+                    screen = pygame.display.set_mode(
+                        (WIDTH, HEIGHT),
+                        pygame.RESIZABLE
+                    )
+
+                background = make_background(*screen.get_size())
+                glow_surface = pygame.Surface(screen.get_size())
+
+            elif event.key == pygame.K_h:
+                show_help = not show_help
+
+            elif event.key == pygame.K_p:
+
+                if game_state == "running":
+                    game_state = "paused"
+                elif game_state == "paused":
+                    game_state = "running"
+
+            elif event.key == pygame.K_r:
+
+                if game_state == "ending":
+                    nodes = create_nodes()
+                    sparks.clear()
+                    ripples.clear()
+
+                    toast = ""
+                    toast_timer = 0
+
+                    elapsed = 0
+                    game_state = "running"
+
+        elif event.type == pygame.MOUSEBUTTONDOWN:
+
+            if game_state == "title":
+                game_state = "running"
+
+    # --------------------------------------------------------
+    # WORLD UPDATE
+    # --------------------------------------------------------
+
+    if game_state != "paused":
+        elapsed += dt
+
+    # Background
+    screen.blit(background, (0, 0))
+
+    # Clear the glow layer
+    glow_surface.fill((0, 0, 0))
+
+    # --------------------------------------------------------
+    # STARS
+    # --------------------------------------------------------
+
+    for nx, ny, depth, phase in stars:
+
+        x = int(nx * width + (mouse_x - cx) * depth * 0.012)
+        y = int(ny * height + (mouse_y - cy) * depth * 0.012)
+
+        brightness = int(
+            85 + 140 * (0.5 + 0.5 * math.sin(elapsed * 1.5 + phase)) * depth
+        )
+
+        color = (
+            brightness // 2,
+            min(255, brightness),
+            min(255, brightness + 25)
+        )
+
+        pygame.draw.circle(
+            screen,
+            color,
+            (x, y),
+            1 if depth < 0.75 else 2
+        )
+
+    # --------------------------------------------------------
+    # ORBITAL TRACKS
+    # --------------------------------------------------------
+
+    orbit_specs = [0.18, 0.29, 0.40, 0.46, 0.34]
+
+    for ratio in orbit_specs:
+
+        rx = int(ratio * min_dimension * 1.36)
+        ry = int(ratio * min_dimension * 0.72)
+
+        orbit_rect = (
+            int(cx - rx),
+            int(cy - ry),
+            rx * 2,
+            ry * 2
+        )
+
+        pygame.draw.ellipse(
+            screen,
+            (17, 32, 52),
+            orbit_rect,
+            1
+        )
+
+    # --------------------------------------------------------
+    # PARTICLES
+    # --------------------------------------------------------
+
+    if game_state != "paused":
+
+        for mote in particles:
+
+            mote.update(
+                dt,
+                cx,
+                cy,
+                min_dimension,
+                mouse_x,
+                mouse_y,
+                left_down,
+                right_down
+            )
+
+            mote.draw(screen)
+
+    else:
+
+        for mote in particles:
+            mote.draw(screen)
+
+    # --------------------------------------------------------
+    # MEMORY NODE POSITIONS
+    # --------------------------------------------------------
+
+    for node in nodes:
+
+        node.update_position(
+            elapsed,
+            cx,
+            cy,
+            min_dimension
+        )
+
+    # --------------------------------------------------------
+    # TARGET ACQUISITION
+    # --------------------------------------------------------
+
+    target = None
+    closest_distance = 58
+
+    if game_state == "running":
+
+        for node in nodes:
+
+            if node.collected:
+                continue
+
+            distance = math.hypot(
+                mouse_x - node.x,
+                mouse_y - node.y
+            )
+
+            if distance < closest_distance:
+                closest_distance = distance
+                target = node
+
+        # Extract a memory while holding the mouse button
+        if target and left_down:
+
+            target.progress = min(
+                1.0,
+                target.progress + dt / 1.55
+            )
+
+        # Slowly decay incomplete extraction progress
+        for node in nodes:
+
+            if node is not target and not node.collected:
+                node.progress = max(
+                    0.0,
+                    node.progress - dt * 0.38
+                )
+
+        # Successful extraction
+        if target and target.progress >= 1.0:
+
+            target.collected = True
+
+            # Release a particle explosion
+            for _ in range(115):
+
+                sparks.append(
+                    Spark(
+                        target.x,
+                        target.y,
+                        target.color
+                    )
+                )
+
+            ripples.append(
+                Ripple(
+                    target.x,
+                    target.y,
+                    target.color
+                )
+            )
+
+            toast = MEMORY_TEXTS[target.index]
+            toast_timer = 5.0
+
+            if all(node.collected for node in nodes):
+
+                game_state = "ending"
+
+    # --------------------------------------------------------
+    # DRAW THE CONNECTIONS
+    # --------------------------------------------------------
+
+    for node in nodes:
+
+        connection_color = (
+            (15, 58, 77)
+            if node.collected
+            else (12, 29, 48)
+        )
+
+        pygame.draw.line(
+            screen,
+            connection_color,
+            (int(cx), int(cy)),
+            (int(node.x), int(node.y)),
+            1
+        )
+
+    # --------------------------------------------------------
+    # CENTRAL CORE
+    # --------------------------------------------------------
+
+    draw_core(
+        screen,
+        glow_surface,
+        cx,
+        cy,
+        elapsed
+    )
+
+    # --------------------------------------------------------
+    # MEMORY NODES
+    # --------------------------------------------------------
+
+    for node in nodes:
+
+        node.draw(
+            screen,
+            glow_surface,
+            elapsed,
+            target
+        )
+
+    # --------------------------------------------------------
+    # EXPLOSION PARTICLES
+    # --------------------------------------------------------
+
+    if game_state != "paused":
+
+        for spark in sparks:
+            spark.update(dt)
+
+        sparks = [
+            spark for spark in sparks
+            if spark.life > 0
+        ]
+
+        for ripple in ripples:
+            ripple.update(dt)
+
+        ripples = [
+            ripple for ripple in ripples
+            if ripple.life > 0
+        ]
+
+    for spark in sparks:
+        spark.draw(screen)
+
+    for ripple in ripples:
+        ripple.draw(screen)
+
+    # --------------------------------------------------------
+    # ADDITIVE LIGHTING
+    # --------------------------------------------------------
+
+    screen.blit(
+        glow_surface,
+        (0, 0),
+        special_flags=pygame.BLEND_RGB_ADD
+    )
+
+    # --------------------------------------------------------
+    # MOUSE CROSSHAIR
+    # --------------------------------------------------------
+
+    if game_state == "running":
+
+        draw_cursor(
+            screen,
+            mouse_x,
+            mouse_y,
+            left_down
+        )
+
+    # --------------------------------------------------------
+    # HUD
+    # --------------------------------------------------------
+
+    if game_state in ("running", "paused", "ending"):
+
+        if toast_timer > 0 and game_state != "paused":
+            toast_timer = max(0, toast_timer - dt)
+
+        draw_hud(
+            screen,
+            width,
+            height,
+            nodes,
+            toast,
+            toast_timer,
+            show_help,
+            target
+        )
+
+    # --------------------------------------------------------
+    # TITLE
+    # --------------------------------------------------------
+
+    if game_state == "title":
+
+        draw_title(
+            screen,
+            width,
+            height,
+            elapsed
+        )
+
+    # --------------------------------------------------------
+    # PAUSE
+    # --------------------------------------------------------
+
+    if game_state == "paused":
+
+        overlay = pygame.Surface(
+            (width, height),
+            pygame.SRCALPHA
+        )
+
+        overlay.fill((1, 3, 12, 165))
+        screen.blit(overlay, (0, 0))
+
+        draw_text(
+            screen,
+            "SYSTEM PAUSED",
+            font_large,
+            CYAN,
+            (width // 2, height // 2 - 15),
+            "center"
+        )
+
+        draw_text(
+            screen,
+            "PRESS P TO RESUME",
+            font_small,
+            WHITE,
+            (width // 2, height // 2 + 35),
+            "center"
+        )
+
+    # --------------------------------------------------------
+    # ENDING
+    # --------------------------------------------------------
+
+    if game_state == "ending":
+
+        draw_ending(
+            screen,
+            width,
+            height,
+            elapsed
+        )
+
+    pygame.display.flip()
+
+
+# ============================================================
+# SHUTDOWN
+# ============================================================
+
+pygame.quit()
+sys.exit()

@@ -1,0 +1,346 @@
+import colorsys
+import math
+import sys
+import numpy as np
+import pygame
+
+# =============================================================================
+# Configuration
+# =============================================================================
+GRID_W, GRID_H = 160, 120      # Simulation resolution (higher = sharper, slower)
+WIN_W, WIN_H = 960, 720        # Window resolution (smooth-upscaled)
+FPS = 60
+
+DT = 0.9                       # Simulation timestep
+JACOBI_ITERS = 18              # Pressure solver accuracy
+VORTICITY_STRENGTH = 2.6       # Enhances turbulent curls and swirls
+VELOCITY_DECAY = 0.996         # Subtle momentum damping
+DYE_DECAY = 0.992              # Dye fade rate
+BRUSH_RADIUS = 5.0             # Fluid injection radius (in grid cells)
+WALL_RADIUS = 4.0              # Obstacle brush radius (in grid cells)
+
+
+class FluidSim:
+    """Vectorized 2D Incompressible Navier-Stokes Solver (Jos Stam + Vorticity Confinement)."""
+
+    def __init__(self, width: int, height: int):
+        self.w = width
+        self.h = height
+
+        # Velocity fields (u = horizontal, v = vertical)
+        self.u = np.zeros((height, width), dtype=np.float32)
+        self.v = np.zeros((height, width), dtype=np.float32)
+
+        # RGB dye field
+        self.dye = np.zeros((height, width, 3), dtype=np.float32)
+
+        # Solid obstacle mask
+        self.obstacles = np.zeros((height, width), dtype=bool)
+
+        # Precomputed coordinate grids for fast semi-Lagrangian advection
+        self.y_grid, self.x_grid = np.mgrid[0:height, 0:width].astype(np.float32)
+
+    def clear_fluid(self):
+        self.u.fill(0.0)
+        self.v.fill(0.0)
+        self.dye.fill(0.0)
+
+    def clear_obstacles(self):
+        self.obstacles.fill(False)
+
+    def _apply_boundaries(self):
+        # No-slip outer walls
+        self.u[0, :] = self.u[-1, :] = 0.0
+        self.u[:, 0] = self.u[:, -1] = 0.0
+        self.v[0, :] = self.v[-1, :] = 0.0
+        self.v[:, 0] = self.v[:, -1] = 0.0
+
+        # Solid obstacles
+        if np.any(self.obstacles):
+            self.u[self.obstacles] = 0.0
+            self.v[self.obstacles] = 0.0
+            self.dye[self.obstacles] = 0.0
+
+    def _advect(self, field: np.ndarray, u: np.ndarray, v: np.ndarray, dt: float) -> np.ndarray:
+        """Semi-Lagrangian backtracing with vectorized bilinear interpolation."""
+        x = np.clip(self.x_grid - dt * u, 0.5, self.w - 1.5)
+        y = np.clip(self.y_grid - dt * v, 0.5, self.h - 1.5)
+
+        x0 = x.astype(np.int32)
+        y0 = y.astype(np.int32)
+        x1 = x0 + 1
+        y1 = y0 + 1
+
+        sx = x - x0
+        sy = y - y0
+
+        if field.ndim == 3:
+            sx = sx[..., None]
+            sy = sy[..., None]
+
+        return (
+            (1.0 - sx) * (1.0 - sy) * field[y0, x0]
+            + sx * (1.0 - sy) * field[y0, x1]
+            + (1.0 - sx) * sy * field[y1, x0]
+            + sx * sy * field[y1, x1]
+        )
+
+    def _apply_vorticity_confinement(self, dt: float, strength: float):
+        """Re-injects small-scale rotational energy lost to numerical dissipation."""
+        curl = np.zeros((self.h, self.w), dtype=np.float32)
+        curl[1:-1, 1:-1] = 0.5 * (
+            (self.v[1:-1, 2:] - self.v[1:-1, :-2])
+            - (self.u[2:, 1:-1] - self.u[:-2, 1:-1])
+        )
+
+        abs_curl = np.abs(curl)
+        grad_x = np.zeros((self.h, self.w), dtype=np.float32)
+        grad_y = np.zeros((self.h, self.w), dtype=np.float32)
+        grad_x[1:-1, 1:-1] = 0.5 * (abs_curl[1:-1, 2:] - abs_curl[1:-1, :-2])
+        grad_y[1:-1, 1:-1] = 0.5 * (abs_curl[2:, 1:-1] - abs_curl[:-2, 1:-1])
+
+        mag = np.sqrt(grad_x * grad_x + grad_y * grad_y) + 1e-5
+        nx = grad_x / mag
+        ny = grad_y / mag
+
+        self.u += dt * strength * (ny * curl)
+        self.v += dt * strength * (-nx * curl)
+
+    def _project(self, iterations: int):
+        """Helmholtz-Hodge decomposition to enforce incompressibility (div(u) = 0)."""
+        div = np.zeros((self.h, self.w), dtype=np.float32)
+        div[1:-1, 1:-1] = -0.5 * (
+            (self.u[1:-1, 2:] - self.u[1:-1, :-2])
+            + (self.v[2:, 1:-1] - self.v[:-2, 1:-1])
+        )
+
+        p = np.zeros((self.h, self.w), dtype=np.float32)
+        for _ in range(iterations):
+            p[1:-1, 1:-1] = 0.25 * (
+                div[1:-1, 1:-1]
+                + p[1:-1, :-2]
+                + p[1:-1, 2:]
+                + p[:-2, 1:-1]
+                + p[2:, 1:-1]
+            )
+            # Neumann boundary conditions
+            p[0, :] = p[1, :]
+            p[-1, :] = p[-2, :]
+            p[:, 0] = p[:, 1]
+            p[:, -1] = p[:, -2]
+
+        self.u[1:-1, 1:-1] -= 0.5 * (p[1:-1, 2:] - p[1:-1, :-2])
+        self.v[1:-1, 1:-1] -= 0.5 * (p[2:, 1:-1] - p[:-2, 1:-1])
+        self._apply_boundaries()
+
+    def step(self, dt: float = DT):
+        self._apply_vorticity_confinement(dt, VORTICITY_STRENGTH)
+        self._apply_boundaries()
+
+        # Self-advect velocity
+        u_new = self._advect(self.u, self.u, self.v, dt)
+        v_new = self._advect(self.v, self.u, self.v, dt)
+        self.u = u_new * VELOCITY_DECAY
+        self.v = v_new * VELOCITY_DECAY
+
+        # Make velocity field divergence-free
+        self._project(JACOBI_ITERS)
+
+        # Advect dye along the divergence-free velocity field
+        self.dye = self._advect(self.dye, self.u, self.v, dt) * DYE_DECAY
+        self._apply_boundaries()
+
+    def splat(self, cx: float, cy: float, fx: float, fy: float, color: tuple, radius: float = BRUSH_RADIUS):
+        """Injects a Gaussian impulse of velocity and RGB dye."""
+        r2 = radius * radius
+        dist2 = (self.x_grid - cx) ** 2 + (self.y_grid - cy) ** 2
+        mask = np.exp(-dist2 / r2)
+
+        self.u += fx * mask
+        self.v += fy * mask
+        for c in range(3):
+            self.dye[..., c] += color[c] * mask * 1.15
+
+    def add_obstacle(self, cx: float, cy: float, radius: float = WALL_RADIUS, erase: bool = False):
+        dist2 = (self.x_grid - cx) ** 2 + (self.y_grid - cy) ** 2
+        region = dist2 <= radius * radius
+        if erase:
+            self.obstacles[region] = False
+        else:
+            self.obstacles[region] = True
+            self.u[region] = 0.0
+            self.v[region] = 0.0
+            self.dye[region] = 0.0
+
+    def shockwave(self, cx: float, cy: float, hue: float):
+        """Creates an expanding radial burst of velocity and color."""
+        dx = self.x_grid - cx
+        dy = self.y_grid - cy
+        dist = np.sqrt(dx * dx + dy * dy) + 1e-4
+        ring = np.exp(-((dist - 10.0) ** 2) / 28.0)
+
+        self.u += (dx / dist) * ring * 18.0
+        self.v += (dy / dist) * ring * 18.0
+
+        r, g, b = colorsys.hsv_to_rgb(hue % 1.0, 0.9, 1.0)
+        self.dye[..., 0] += r * ring * 2.5
+        self.dye[..., 1] += g * ring * 2.5
+        self.dye[..., 2] += b * ring * 2.5
+
+    def render_rgb(self) -> np.ndarray:
+        """HDR exponential tone-mapping + subtle obstacle shading."""
+        mapped = (1.0 - np.exp(-self.dye * 1.45)) * 255.0
+        rgb = np.clip(mapped, 0, 255).astype(np.uint8)
+
+        if np.any(self.obstacles):
+            rgb[self.obstacles] = (48, 56, 72)
+
+        # Pygame surfarray expects (W, H, 3)
+        return np.transpose(rgb, (1, 0, 2))
+
+
+def draw_velocity_vectors(surface: pygame.Surface, sim: FluidSim, step: int = 6):
+    """Draws a crisp overlay of the live velocity vector field."""
+    sx = WIN_W / sim.w
+    sy = WIN_H / sim.h
+    for y in range(step // 2, sim.h, step):
+        for x in range(step // 2, sim.w, step):
+            if sim.obstacles[y, x]:
+                continue
+            vx = float(sim.u[y, x])
+            vy = float(sim.v[y, x])
+            speed = math.hypot(vx, vy)
+            if speed < 0.08:
+                continue
+            px = int(x * sx)
+            py = int(y * sy)
+            scale = min(18.0 / (speed + 1e-5), 7.0)
+            ex = int(px + vx * scale)
+            ey = int(py + vy * scale)
+            intensity = min(255, int(90 + speed * 55))
+            pygame.draw.line(surface, (intensity, intensity, 255), (px, py), (ex, ey), 1)
+
+
+def main():
+    pygame.init()
+    screen = pygame.display.set_mode((WIN_W, WIN_H))
+    pygame.display.set_caption("Navier-Stokes Fluid Lab — Real-Time CFD")
+    clock = pygame.time.Clock()
+    font = pygame.font.SysFont("consolas", 15)
+
+    sim = FluidSim(GRID_W, GRID_H)
+    sim_surface = pygame.Surface((GRID_W, GRID_H))
+
+    # Interactive state
+    running = True
+    paused = False
+    wind_tunnel = True
+    show_vectors = False
+    show_hud = True
+    prev_mouse = None
+    elapsed = 0.0
+
+    # Place a default cylinder obstacle to showcase a Kármán vortex street immediately
+    sim.add_obstacle(GRID_W * 0.28, GRID_H * 0.5, radius=7.5)
+
+    while running:
+        dt_real = clock.tick(FPS) / 1000.0
+        elapsed += dt_real
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    running = False
+                elif event.key == pygame.K_c:
+                    sim.clear_fluid()
+                elif event.key == pygame.K_x:
+                    sim.clear_obstacles()
+                elif event.key == pygame.K_w:
+                    wind_tunnel = not wind_tunnel
+                elif event.key == pygame.K_v:
+                    show_vectors = not show_vectors
+                elif event.key == pygame.K_p:
+                    paused = not paused
+                elif event.key == pygame.K_h:
+                    show_hud = not show_hud
+                elif event.key == pygame.K_SPACE:
+                    mx, my = pygame.mouse.get_pos()
+                    sim.shockwave(mx * GRID_W / WIN_W, my * GRID_H / WIN_H, elapsed * 0.25)
+
+        # Mouse interaction
+        buttons = pygame.mouse.get_pressed(3)
+        mx, my = pygame.mouse.get_pos()
+        gx = mx * GRID_W / WIN_W
+        gy = my * GRID_H / WIN_H
+
+        if buttons[0]:  # Left-drag: inject neon fluid
+            color = colorsys.hsv_to_rgb((elapsed * 0.14) % 1.0, 0.92, 1.0)
+            if prev_mouse is not None:
+                px, py = prev_mouse
+                dx, dy = gx - px, gy - py
+                dist = math.hypot(dx, dy)
+                steps = max(1, int(dist * 1.5))
+                fx = np.clip(dx * 2.2, -16.0, 16.0)
+                fy = np.clip(dy * 2.2, -16.0, 16.0)
+                for i in range(1, steps + 1):
+                    t = i / steps
+                    sim.splat(px + dx * t, py + dy * t, fx, fy, color)
+            else:
+                sim.splat(gx, gy, 0.0, 0.0, color)
+
+        elif buttons[2]:  # Right-drag: paint solid walls (hold Shift to erase)
+            erase = pygame.key.get_mods() & pygame.KMOD_SHIFT
+            if prev_mouse is not None:
+                px, py = prev_mouse
+                dist = math.hypot(gx - px, gy - py)
+                steps = max(1, int(dist * 2.0))
+                for i in range(1, steps + 1):
+                    t = i / steps
+                    sim.add_obstacle(px + (gx - px) * t, py + (gy - py) * t, erase=bool(erase))
+            else:
+                sim.add_obstacle(gx, gy, erase=bool(erase))
+
+        prev_mouse = (gx, gy) if (buttons[0] or buttons[2]) else None
+
+        # Continuous wind tunnel emitter
+        if wind_tunnel and not paused:
+            hue = (elapsed * 0.08) % 1.0
+            c1 = colorsys.hsv_to_rgb(hue, 0.95, 0.9)
+            c2 = colorsys.hsv_to_rgb((hue + 0.35) % 1.0, 0.95, 0.9)
+            wobble = math.sin(elapsed * 2.5) * 4.0
+            sim.splat(6.0, GRID_H * 0.5 - 6.0 + wobble, 5.5, 0.0, c1, radius=4.2)
+            sim.splat(6.0, GRID_H * 0.5 + 6.0 + wobble, 5.5, 0.0, c2, radius=4.2)
+
+        # Advance physics
+        if not paused:
+            sim.step(DT)
+
+        # Render to screen
+        pygame.surfarray.blit_array(sim_surface, sim.render_rgb())
+        pygame.transform.smoothscale(sim_surface, (WIN_W, WIN_H), screen)
+
+        if show_vectors:
+            draw_velocity_vectors(screen, sim)
+
+        if show_hud:
+            hud_text = (
+                f"FPS: {clock.get_fps():4.1f}  |  "
+                f"L-Drag: Fluid  |  R-Drag: Walls (+Shift: Erase)  |  "
+                f"[Space] Shockwave  [W] Tunnel: {'ON' if wind_tunnel else 'OFF'}  "
+                f"[V] Vectors  [C] Clear Fluid  [X] Clear Walls  [H] Hide HUD"
+            )
+            bar = pygame.Surface((WIN_W, 28), pygame.SRCALPHA)
+            bar.fill((10, 12, 18, 175))
+            screen.blit(bar, (0, 0))
+            screen.blit(font.render(hud_text, True, (220, 230, 245)), (10, 6))
+
+        pygame.display.flip()
+
+    pygame.quit()
+    sys.exit()
+
+
+if __name__ == "__main__":
+    main()
