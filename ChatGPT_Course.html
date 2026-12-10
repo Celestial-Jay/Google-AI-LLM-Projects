@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101a18">
+<title>Offside, Uncomplicated — A Touchline Field Guide</title>
+<style>
+  :root {
+    --ink: #17221e;
+    --muted: #63716a;
+    --paper: #f4f3ed;
+    --card: #fffefa;
+    --line: #dedfd6;
+    --green: #23634c;
+    --green-dark: #174a39;
+    --lime: #c9f36a;
+    --coral: #ee7866;
+    --blue: #75d8e8;
+    --shadow: 0 18px 50px rgba(28, 43, 34, .09);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    line-height: 1.5;
+  }
+  button { font: inherit; }
+  .shell { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
+  .topbar {
+    height: 72px; display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid rgba(35, 54, 43, .12);
+  }
+  .brand { display: flex; align-items: center; gap: 11px; font-size: 12px; font-weight: 850; letter-spacing: .16em; }
+  .brand-mark { width: 28px; height: 28px; border-radius: 9px; background: var(--green); display: grid; place-items: center; color: var(--lime); font-size: 16px; }
+  .top-meta { color: var(--muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+  .hero { padding: 66px 0 44px; display: grid; grid-template-columns: 1.25fr .75fr; gap: 45px; align-items: end; }
+  .eyebrow { display: flex; align-items: center; gap: 10px; color: var(--green); font-size: 11px; font-weight: 850; letter-spacing: .17em; text-transform: uppercase; }
+  .eyebrow:before { content: ""; width: 25px; height: 2px; background: var(--green); }
+  h1 { margin: 17px 0 16px; max-width: 720px; font-size: clamp(42px, 6vw, 72px); line-height: .99; letter-spacing: -.065em; font-weight: 850; }
+  h1 em { color: var(--green); font-style: normal; }
+  .hero-copy { max-width: 520px; color: #53615a; font-size: 16px; line-height: 1.75; }
+  .hero-note { border-left: 2px solid var(--lime); padding: 5px 0 5px 20px; color: #4b5951; font-size: 14px; }
+  .hero-note strong { display: block; color: var(--ink); font-size: 18px; margin-bottom: 5px; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 12px 0 60px; }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 15px; padding: 21px 22px 20px; min-height: 174px; }
+  .step-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .step-num { color: var(--green); font-size: 11px; font-weight: 850; letter-spacing: .13em; }
+  .step-icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 10px; background: #edf3e9; color: var(--green); font-size: 15px; font-weight: 800; }
+  .step h2 { margin: 0 0 7px; font-size: 17px; letter-spacing: -.025em; }
+  .step p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .section-head { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin-bottom: 18px; }
+  .section-kicker { color: var(--green); font-size: 10px; font-weight: 850; letter-spacing: .16em; text-transform: uppercase; }
+  h2.section-title { margin: 5px 0 0; font-size: clamp(27px, 4vw, 38px); letter-spacing: -.05em; line-height: 1.05; }
+  .section-sub { max-width: 390px; margin: 0; color: var(--muted); font-size: 13px; }
+  .lab { display: grid; grid-template-columns: minmax(0, 1fr) 280px; overflow: hidden; border-radius: 22px; background: #10251e; box-shadow: var(--shadow); }
+  .pitch-wrap { padding: 22px; min-width: 0; }
+  .pitch-topline { display: flex; justify-content: space-between; align-items: center; color: rgba(235, 249, 237, .68); font-size: 10px; letter-spacing: .15em; text-transform: uppercase; margin: 0 2px 15px; }
+  .live-dot { display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 0 4px rgba(201,243,106,.12); }
+  .pitch {
+    width: 100%; display: block; border: 1px solid rgba(219, 245, 218, .32); border-radius: 12px;
+    background: #246348; touch-action: none; user-select: none;
+  }
+  .pitch text { font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+  .pitch .field-line { stroke: rgba(236, 255, 236, .63); stroke-width: 2; fill: none; }
+  .pitch .subtle-line { stroke: rgba(236, 255, 236, .23); stroke-width: 1.5; fill: none; }
+  .pitch .offside-line { stroke: #d5ff7e; stroke-width: 2.5; stroke-dasharray: 8 7; }
+  .pitch .label { fill: rgba(243,255,244,.78); font-size: 14px; letter-spacing: 1.5px; font-weight: 700; }
+  .pitch .tiny-label { fill: rgba(243,255,244,.7); font-size: 12px; letter-spacing: 1px; font-weight: 700; }
+  #receiver { cursor: grab; outline: none; }
+  #receiver:active { cursor: grabbing; }
+  #receiver:focus-visible .player-ring { stroke: white; stroke-width: 5; }
+  .pitch-help { color: rgba(235,249,237,.62); font-size: 11px; display: flex; justify-content: space-between; gap: 12px; padding: 12px 2px 0; }
+  .pitch-help strong { color: #e9f6e9; font-weight: 650; }
+  .side-panel { background: #fdfdf7; padding: 24px 22px; display: flex; flex-direction: column; }
+  .panel-label { color: var(--green); font-size: 10px; font-weight: 850; letter-spacing: .16em; text-transform: uppercase; }
+  .scenario-list { display: grid; gap: 8px; margin: 13px 0 23px; }
+  .scenario {
+    text-align: left; border: 1px solid var(--line); color: var(--ink); background: white; border-radius: 10px;
+    padding: 10px 11px; cursor: pointer; transition: .18s ease;
+  }
+  .scenario:hover { border-color: #9bb6a3; transform: translateY(-1px); }
+  .scenario[aria-pressed="true"] { border-color: var(--green); background: #eef5ed; box-shadow: inset 3px 0 var(--green); }
+  .scenario b { display: block; font-size: 12px; }
+  .scenario span { display: block; color: var(--muted); font-size: 10px; margin-top: 2px; }
+  .verdict { border-radius: 13px; background: #edf2e9; padding: 15px; min-height: 139px; }
+  .verdict.over { background: #fff0eb; }
+  .verdict .status { font-size: 10px; color: var(--green); letter-spacing: .12em; font-weight: 900; text-transform: uppercase; }
+  .verdict.over .status { color: #b54c3b; }
+  .verdict h3 { font-size: 20px; letter-spacing: -.04em; margin: 5px 0 6px; }
+  .verdict p { margin: 0; color: #5b675f; font-size: 11px; line-height: 1.55; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .btn { border: 0; border-radius: 9px; cursor: pointer; padding: 11px 13px; font-size: 11px; font-weight: 800; transition: .18s ease; }
+  .btn:focus-visible, .scenario:focus-visible, .answer:focus-visible { outline: 3px solid #83c9a1; outline-offset: 2px; }
+  .btn-primary { flex: 1; color: #10251e; background: var(--lime); }
+  .btn-primary:hover { background: #d9ff94; transform: translateY(-1px); }
+  .btn-quiet { color: var(--green); background: #eaf0e8; }
+  .btn-quiet:hover { background: #dfe9dc; }
+  .rule-note { margin-top: auto; padding-top: 20px; color: #6a756d; font-size: 10px; line-height: 1.55; }
+  .rule-note b { color: var(--ink); }
+  .after-lab { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0 12px; }
+  .restart-note { margin: 0 0 64px; padding: 13px 17px; border: 1px dashed #c9d1c5; border-radius: 12px; color: #63716a; font-size: 11px; }
+  .restart-note strong { color: var(--green); }
+  .insight { background: #e9eee5; border-radius: 14px; padding: 17px 19px; display: flex; gap: 12px; align-items: flex-start; }
+  .insight-mark { color: var(--green); font-size: 17px; line-height: 1; }
+  .insight p { margin: 0; color: #526057; font-size: 12px; line-height: 1.6; }
+  .insight strong { color: var(--ink); }
+  .quiz { margin-bottom: 66px; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 27px; display: grid; grid-template-columns: .8fr 1.2fr; gap: 35px; align-items: center; }
+  .quiz h2 { margin: 6px 0 7px; font-size: 27px; line-height: 1.1; letter-spacing: -.045em; }
+  .quiz-copy { color: var(--muted); font-size: 12px; max-width: 310px; margin: 0; }
+  .question { font-size: 15px; font-weight: 750; margin: 0 0 12px; }
+  .answers { display: grid; gap: 7px; }
+  .answer { text-align: left; border: 1px solid var(--line); border-radius: 9px; background: white; padding: 10px 12px; font-size: 12px; color: var(--ink); cursor: pointer; transition: .15s ease; }
+  .answer:hover { border-color: #9bb6a3; background: #f8fbf5; }
+  .answer.correct { border-color: #4d916b; background: #edf7ee; }
+  .answer.wrong { border-color: #d77c6d; background: #fff0ed; }
+  .feedback { min-height: 19px; margin: 9px 0 0; color: var(--green); font-size: 11px; font-weight: 650; }
+  footer { border-top: 1px solid rgba(35,54,43,.12); padding: 20px 0 30px; display: flex; justify-content: space-between; color: #778179; font-size: 10px; letter-spacing: .06em; }
+  footer strong { color: var(--green); }
+  @media (max-width: 800px) {
+    .hero { grid-template-columns: 1fr; gap: 18px; padding-top: 48px; }
+    .hero-note { max-width: 480px; }
+    .lab { grid-template-columns: 1fr; }
+    .side-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+    .side-panel > .panel-label { grid-column: 1 / -1; }
+    .scenario-list { grid-row: span 3; }
+    .rule-note { margin-top: 10px; }
+  }
+  @media (max-width: 560px) {
+    .shell { width: min(100% - 26px, 1120px); }
+    .top-meta { font-size: 9px; }
+    .hero { padding: 38px 0 32px; }
+    h1 { font-size: 47px; }
+    .steps { grid-template-columns: 1fr; gap: 9px; margin-bottom: 45px; }
+    .step { min-height: 0; padding: 16px 18px; }
+    .step-top { margin-bottom: 8px; }
+    .section-head { display: block; }
+    .section-sub { margin-top: 9px; }
+    .pitch-wrap { padding: 12px; }
+    .pitch-topline { font-size: 8px; }
+    .pitch-help { font-size: 9px; }
+    .side-panel { display: block; padding: 20px; }
+    .scenario-list { grid-template-columns: 1fr; margin-bottom: 17px; }
+    .after-lab { grid-template-columns: 1fr; margin-bottom: 12px; }
+    .restart-note { margin-bottom: 48px; }
+    .quiz { grid-template-columns: 1fr; gap: 20px; padding: 21px; margin-bottom: 48px; }
+    footer { gap: 12px; flex-wrap: wrap; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; } }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">↗</span> THE TOUCHLINE <span style="color:#9ba79e;font-weight:600">/ FIELD NOTES</span></div>
+      <div class="top-meta">A 4-minute interactive lesson · Law 11</div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div>
+          <div class="eyebrow">Football, made clearer</div>
+          <h1>Offside is about the <em>pass.</em><br>Not the run.</h1>
+          <p class="hero-copy">A player can sprint past the defence and still be onside. The trick is knowing exactly when to judge their position. Learn the rule, then test it yourself.</p>
+        </div>
+        <div class="hero-note"><strong>Keep one moment in mind.</strong>The referee checks the receiver's position at the instant a teammate plays or touches the ball—not when the receiver gets to it.</div>
+      </section>
+
+      <section class="steps" aria-label="The three checks">
+        <article class="step">
+          <div class="step-top"><span class="step-num">01 / THE MOMENT</span><span class="step-icon">◷</span></div>
+          <h2>Freeze the pass</h2>
+          <p>Judge the receiver when their teammate plays or touches the ball. A defender moving afterwards does not change that snapshot.</p>
+        </article>
+        <article class="step">
+          <div class="step-top"><span class="step-num">02 / THE POSITION</span><span class="step-icon">⇥</span></div>
+          <h2>Check the line</h2>
+          <p>The receiver must be in the opponents' half (the halfway line itself doesn't count) and nearer the goal line than <em>both</em> the ball and the second-last opponent.</p>
+        </article>
+        <article class="step">
+          <div class="step-top"><span class="step-num">03 / THE INVOLVEMENT</span><span class="step-icon">◎</span></div>
+          <h2>Look for involvement</h2>
+          <p>Being in an offside position is not itself an offence. The player must become involved in active play for the offence to be called.</p>
+        </article>
+      </section>
+
+      <section aria-labelledby="lab-title">
+        <div class="section-head">
+          <div><div class="section-kicker">Try the rule</div><h2 class="section-title" id="lab-title">Move the attacker.</h2></div>
+          <p class="section-sub">Drag the blue attacker along the pitch. The dashed line marks the offside line for this pass. Then judge the moment.</p>
+        </div>
+
+        <div class="lab">
+          <div class="pitch-wrap">
+            <div class="pitch-topline"><span><i class="live-dot"></i> Match replay / paused at pass</span><span>Attack direction&nbsp; →</span></div>
+            <svg class="pitch" id="pitch" viewBox="0 0 1000 500" role="group" aria-label="Interactive football pitch. Drag the blue attacker horizontally to test offside." preserveAspectRatio="xMidYMid meet">
+              <defs>
+                <pattern id="mow" width="160" height="500" patternUnits="userSpaceOnUse"><rect width="80" height="500" fill="rgba(255,255,255,.025)"/></pattern>
+                <filter id="softGlow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+              </defs>
+              <rect x="0" y="0" width="1000" height="500" fill="#246348"/>
+              <rect x="0" y="0" width="1000" height="500" fill="url(#mow)"/>
+              <rect x="24" y="24" width="952" height="452" rx="2" class="field-line"/>
+              <line x1="500" y1="24" x2="500" y2="476" class="field-line"/>
+              <circle cx="500" cy="250" r="73" class="field-line"/>
+              <circle cx="500" cy="250" r="4" fill="rgba(236,255,236,.8)"/>
+              <rect x="24" y="142" width="145" height="216" class="field-line"/>
+              <rect x="831" y="142" width="145" height="216" class="field-line"/>
+              <rect x="24" y="198" width="56" height="104" class="field-line"/>
+              <rect x="920" y="198" width="56" height="104" class="field-line"/>
+              <path d="M169 205 A55 55 0 0 1 169 295" class="field-line"/>
+              <path d="M831 205 A55 55 0 0 0 831 295" class="field-line"/>
+              <rect x="8" y="214" width="16" height="72" fill="none" stroke="rgba(236,255,236,.85)" stroke-width="3"/>
+              <rect x="976" y="214" width="16" height="72" fill="none" stroke="rgba(236,255,236,.85)" stroke-width="3"/>
+              <text x="45" y="54" class="tiny-label">YOUR HALF</text>
+              <text x="955" y="54" text-anchor="end" class="tiny-label">OPPONENT'S GOAL</text>
+              <text x="500" y="463" text-anchor="middle" class="tiny-label" opacity=".7">HALFWAY LINE</text>
+
+              <line id="offsideLine" x1="650" y1="24" x2="650" y2="476" class="offside-line"/>
+              <rect id="lineTagBg" x="660" y="32" width="128" height="25" rx="5" fill="#d5ff7e"/>
+              <text id="lineTag" x="724" y="49" text-anchor="middle" fill="#1b3829" font-size="11" font-weight="900" letter-spacing=".8">OFFSIDE LINE</text>
+
+              <!-- Passing teammate -->
+              <g id="passer" transform="translate(400 250)">
+                <circle r="15" fill="#75d8e8" stroke="#eaffff" stroke-width="3"/>
+                <text y="-25" text-anchor="middle" class="tiny-label">PASSER</text>
+              </g>
+              <!-- Ball at the instant it is played -->
+              <g id="ball" transform="translate(630 250)">
+                <circle r="8" fill="#fffdf1" stroke="#263b31" stroke-width="2"/>
+                <path d="M-3 -3 L3 -3 L5 2 L0 5 L-5 2 Z" fill="#263b31"/>
+              </g>
+              <!-- Opponents -->
+              <g id="secondLast" transform="translate(650 177)">
+                <circle r="15" fill="#ee7866" stroke="#fff1e9" stroke-width="3"/>
+                <text y="-25" text-anchor="middle" class="tiny-label">2ND LAST</text>
+              </g>
+              <g id="lastDefender" transform="translate(800 322)">
+                <circle r="15" fill="#ee7866" stroke="#fff1e9" stroke-width="3"/>
+                <text y="-25" text-anchor="middle" class="tiny-label">LAST DEFENDER</text>
+              </g>
+              <g id="keeper" transform="translate(925 250)">
+                <circle r="15" fill="#c9f36a" stroke="#f8ffe5" stroke-width="3"/>
+                <text y="-25" text-anchor="middle" class="tiny-label">KEEPER</text>
+              </g>
+              <!-- Draggable receiver -->
+              <g id="receiver" transform="translate(720 250)" tabindex="0" role="slider" aria-label="Attacking receiver position" aria-valuemin="4" aria-valuemax="96" aria-valuenow="72" aria-valuetext="72 percent along the pitch. Drag horizontally or use arrow keys.">
+                <circle class="player-ring" r="23" fill="none" stroke="#baf5ff" stroke-width="2" stroke-dasharray="4 5" opacity=".9"/>
+                <circle r="16" fill="#75d8e8" stroke="#f0fdff" stroke-width="3" filter="url(#softGlow)"/>
+                <path d="M-5 0 H5 M0 -5 V5" stroke="#174a54" stroke-width="2"/>
+                <text y="-31" text-anchor="middle" class="tiny-label">RECEIVER · DRAG ME</text>
+              </g>
+            </svg>
+            <div class="pitch-help"><span><strong>Blue</strong> = attacking team &nbsp; <strong style="color:#f4a092">Coral</strong> = opponents</span><span>Drag with mouse or finger · arrow keys also work</span></div>
+          </div>
+
+          <aside class="side-panel">
+            <div class="panel-label">Choose a situation</div>
+            <div class="scenario-list" role="group" aria-label="Preset offside scenarios">
+              <button class="scenario" data-scenario="0" aria-pressed="true"><b>01 · Beyond the line</b><span>Receiver is ahead of ball and defender</span></button>
+              <button class="scenario" data-scenario="1" aria-pressed="false"><b>02 · Behind the ball</b><span>Past the defender, but not the ball</span></button>
+              <button class="scenario" data-scenario="2" aria-pressed="false"><b>03 · Own half</b><span>Advanced, but still in their own half</span></button>
+            </div>
+            <div class="verdict" id="verdict" aria-live="polite">
+              <div class="status">Your call</div>
+              <h3>Ready to judge?</h3>
+              <p>Move the receiver, then select “Judge this pass” to see whether they are in an offside position.</p>
+            </div>
+            <div class="actions">
+              <button class="btn btn-primary" id="judgeBtn">Judge this pass ↗</button>
+              <button class="btn btn-quiet" id="resetBtn" title="Reset current scenario">Reset</button>
+            </div>
+            <p class="rule-note"><b>Remember:</b> the goalkeeper is not automatically the last opponent. The rule looks at the second-last opponent, whoever that happens to be.</p>
+          </aside>
+        </div>
+
+        <div class="after-lab">
+          <div class="insight"><span class="insight-mark">✳</span><p><strong>Level is onside.</strong> If the receiver is level with the ball or the second-last opponent, they are not in an offside position.</p></div>
+          <div class="insight"><span class="insight-mark">✳</span><p><strong>Arms don't count.</strong> Only body parts you can legally score with are considered when judging position.</p></div>
+        </div>
+        <p class="restart-note"><strong>Three restart exceptions:</strong> a player cannot be penalised for offside when receiving the ball directly from a goal kick, throw-in or corner kick.</p>
+      </section>
+
+      <section class="quiz" aria-labelledby="quiz-title">
+        <div>
+          <div class="section-kicker">One-question check</div>
+          <h2 id="quiz-title">Did it stick?</h2>
+          <p class="quiz-copy">A defender steps forward after the pass is played, leaving the receiver behind them when the ball arrives. What matters?</p>
+        </div>
+        <div>
+          <p class="question">When is the receiver's offside position judged?</p>
+          <div class="answers" id="answers">
+            <button class="answer" data-correct="false">A. When the receiver touches the ball</button>
+            <button class="answer" data-correct="true">B. When their teammate plays or touches the ball</button>
+            <button class="answer" data-correct="false">C. When the defender steps forward</button>
+          </div>
+          <p class="feedback" id="feedback" aria-live="polite"></p>
+        </div>
+      </section>
+    </main>
+
+    <footer><span><strong>THE TOUCHLINE</strong> · FIELD NOTES 01</span><span>Based on IFAB Law 11 · Learn the moment, see the line.</span></footer>
+  </div>
+
+<script>
+(() => {
+  const svg = document.getElementById('pitch');
+  const receiver = document.getElementById('receiver');
+  const offsideLine = document.getElementById('offsideLine');
+  const lineTag = document.getElementById('lineTag');
+  const lineTagBg = document.getElementById('lineTagBg');
+  const ball = document.getElementById('ball');
+  const secondLast = document.getElementById('secondLast');
+  const lastDefender = document.getElementById('lastDefender');
+  const verdict = document.getElementById('verdict');
+  const judgeBtn = document.getElementById('judgeBtn');
+  const resetBtn = document.getElementById('resetBtn');
+
+  const scenarios = [
+    { name: 'Beyond the line', ball: 630, second: 650, last: 800, receiver: 720 },
+    { name: 'Behind the ball', ball: 740, second: 680, last: 830, receiver: 700 },
+    { name: 'Own half', ball: 650, second: 700, last: 820, receiver: 470 }
+  ];
+
+  let scenarioIndex = 0;
+  let receiverX = scenarios[0].receiver;
+  let dragging = false;
+  let judged = false;
+  let pointerId = null;
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const pointToX = (event) => {
+    const rect = svg.getBoundingClientRect();
+    return clamp(((event.clientX - rect.left) / rect.width) * 1000, 40, 960);
+  };
+
+  function currentLine() {
+    const s = scenarios[scenarioIndex];
+    return Math.max(s.ball, s.second);
+  }
+
+  function render() {
+    const s = scenarios[scenarioIndex];
+    receiver.setAttribute('transform', `translate(${receiverX} 250)`);
+    receiver.setAttribute('aria-valuenow', String(Math.round(receiverX / 10)));
+    receiver.setAttribute('aria-valuetext', `${Math.round(receiverX / 10)} percent along the pitch. Drag horizontally or use arrow keys.`);
+    ball.setAttribute('transform', `translate(${s.ball} 250)`);
+    secondLast.setAttribute('transform', `translate(${s.second} 177)`);
+    lastDefender.setAttribute('transform', `translate(${s.last} 322)`);
+
+    const line = currentLine();
+    offsideLine.setAttribute('x1', line);
+    offsideLine.setAttribute('x2', line);
+    const tagX = clamp(line + 10, 34, 836);
+    lineTagBg.setAttribute('x', tagX);
+    lineTag.setAttribute('x', tagX + 64);
+
+    if (!judged) {
+      verdict.className = 'verdict';
+      verdict.innerHTML = '<div class="status">Your call</div><h3>Ready to judge?</h3><p>Move the receiver, then select “Judge this pass” to see whether they are in an offside position.</p>';
+      judgeBtn.textContent = 'Judge this pass ↗';
+    }
+  }
+
+  function setReceiver(x) {
+    receiverX = clamp(x, 40, 960);
+    judged = false;
+    render();
+  }
+
+  function chooseScenario(index) {
+    scenarioIndex = index;
+    receiverX = scenarios[index].receiver;
+    judged = false;
+    document.querySelectorAll('.scenario').forEach((button, i) => {
+      button.setAttribute('aria-pressed', String(i === index));
+    });
+    render();
+  }
+
+  function judge() {
+    if (judged) {
+      judged = false;
+      render();
+      return;
+    }
+    judged = true;
+    const line = currentLine();
+    const inOpponentsHalf = receiverX > 500;
+    const aheadOfBoth = receiverX > line; // Equal with either reference point is onside.
+    const isOffsidePosition = inOpponentsHalf && aheadOfBoth;
+
+    verdict.className = isOffsidePosition ? 'verdict over' : 'verdict';
+    if (isOffsidePosition) {
+      verdict.innerHTML = '<div class="status">Positionally offside</div><h3>Ahead of the line.</h3><p>The receiver is in the opponents’ half and beyond both the ball and the second-last opponent. An offence is only called if they then become involved in active play.</p>';
+    } else if (!inOpponentsHalf) {
+      verdict.innerHTML = '<div class="status">Onside position</div><h3>Still in their own half.</h3><p>A player cannot be in an offside position in their own half—even if they are ahead of the ball and the defenders.</p>';
+    } else {
+      verdict.innerHTML = '<div class="status">Onside position</div><h3>Level or behind.</h3><p>The receiver is not beyond both the ball and the second-last opponent. Being level with either one is onside.</p>';
+    }
+    judgeBtn.textContent = 'Unlock & try again';
+  }
+
+  receiver.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    dragging = true;
+    pointerId = event.pointerId;
+    receiver.setPointerCapture(pointerId);
+    event.preventDefault();
+  });
+  receiver.addEventListener('pointermove', (event) => {
+    if (!dragging || event.pointerId !== pointerId) return;
+    setReceiver(pointToX(event));
+  });
+  function stopDrag(event) {
+    if (!dragging || (event && event.pointerId !== pointerId)) return;
+    dragging = false;
+    pointerId = null;
+  }
+  receiver.addEventListener('pointerup', stopDrag);
+  receiver.addEventListener('pointercancel', stopDrag);
+  receiver.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      setReceiver(receiverX + (event.key === 'ArrowRight' ? 10 : -10));
+    }
+    if (event.key === 'Home') { event.preventDefault(); setReceiver(40); }
+    if (event.key === 'End') { event.preventDefault(); setReceiver(960); }
+  });
+
+  document.querySelectorAll('.scenario').forEach(button => {
+    button.addEventListener('click', () => chooseScenario(Number(button.dataset.scenario)));
+  });
+  judgeBtn.addEventListener('click', judge);
+  resetBtn.addEventListener('click', () => chooseScenario(scenarioIndex));
+
+  document.querySelectorAll('.answer').forEach(button => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('.answer').forEach(item => item.classList.remove('correct', 'wrong'));
+      const feedback = document.getElementById('feedback');
+      if (button.dataset.correct === 'true') {
+        button.classList.add('correct');
+        feedback.textContent = 'Exactly. The pass is the snapshot; later movement does not change the decision.';
+      } else {
+        button.classList.add('wrong');
+        feedback.textContent = 'Not quite. The referee judges the receiver at the instant the teammate plays or touches the ball.';
+      }
+    });
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

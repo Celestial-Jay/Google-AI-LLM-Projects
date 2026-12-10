@@ -1,0 +1,1542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How Secrets Travel Safely: A 5-Minute Guide to Public-Key Cryptography &amp; HTTPS</title>
+  <style>
+    /* =========================================================================
+       Design Tokens & Base Reset (Zero external dependencies)
+       ========================================================================= */
+    :root {
+      --bg: #F8F7F4;
+      --surface: #FFFFFF;
+      --surface-subtle: #F3F1EC;
+      --border: #E5E2DC;
+      --border-strong: #D4CFC6;
+      --text: #1C1B18;
+      --text-muted: #635F58;
+      --indigo: #4338CA;
+      --indigo-hover: #3730A3;
+      --indigo-soft: #EEF2FF;
+      --emerald: #059669;
+      --emerald-soft: #ECFDF5;
+      --crimson: #DC2626;
+      --crimson-soft: #FEF2F2;
+      --amber: #D97706;
+      --amber-soft: #FFFBEB;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --shadow-sm: 0 1px 2px rgba(28, 27, 24, 0.04);
+      --shadow-md: 0 4px 16px rgba(28, 27, 24, 0.06);
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 96px;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      padding-bottom: 80px;
+    }
+
+    /* =========================================================================
+       Sticky Top Navigation & Progress Bar
+       ========================================================================= */
+    .top-nav {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(248, 247, 244, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-inner {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .nav-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .nav-brand svg {
+      color: var(--indigo);
+      flex-shrink: 0;
+    }
+
+    .step-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .step-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      text-decoration: none;
+      transition: all 0.2s ease;
+      cursor: pointer;
+    }
+
+    .step-pill:hover {
+      border-color: var(--indigo);
+      color: var(--indigo);
+    }
+
+    .step-pill.active {
+      background: var(--indigo);
+      border-color: var(--indigo);
+      color: #FFFFFF;
+    }
+
+    .step-pill.done {
+      border-color: var(--emerald);
+      color: var(--emerald);
+      background: var(--emerald-soft);
+    }
+
+    .step-pill.done.active {
+      background: var(--indigo);
+      border-color: var(--indigo);
+      color: #FFFFFF;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 3px;
+      background: var(--border);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 25%;
+      background: linear-gradient(90deg, var(--indigo), var(--emerald));
+      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* =========================================================================
+       Layout & Editorial Typography
+       ========================================================================= */
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    .hero {
+      padding: 48px 0 32px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--indigo);
+      background: var(--indigo-soft);
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-bottom: 16px;
+    }
+
+    .hero h1 {
+      font-size: clamp(1.85rem, 4.5vw, 2.65rem);
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 14px;
+    }
+
+    .hero p {
+      font-size: 1.08rem;
+      color: var(--text-muted);
+      max-width: 640px;
+    }
+
+    /* =========================================================================
+       Module Cards
+       ========================================================================= */
+    .module-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 32px;
+      margin-bottom: 28px;
+      box-shadow: var(--shadow-sm);
+      transition: box-shadow 0.25s ease;
+    }
+
+    .module-card:hover {
+      box-shadow: var(--shadow-md);
+    }
+
+    .module-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .module-num {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--indigo);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .module-tag {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--surface-subtle);
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+
+    .module-card h2 {
+      font-size: 1.45rem;
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+      margin-bottom: 12px;
+      color: var(--text);
+    }
+
+    .prose {
+      color: var(--text-muted);
+      font-size: 0.98rem;
+      margin-bottom: 20px;
+    }
+
+    .prose strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* =========================================================================
+       Module 1: Diagram Box
+       ========================================================================= */
+    .diagram-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+      margin-top: 20px;
+    }
+
+    .diagram-panel {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px;
+    }
+
+    .diagram-panel.highlight {
+      border-color: #C7D2FE;
+      background: #FAF9FF;
+    }
+
+    .diagram-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.88rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    .badge-risk {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--crimson);
+      background: var(--crimson-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .badge-safe {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--emerald);
+      background: var(--emerald-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .diagram-caption {
+      font-size: 0.84rem;
+      color: var(--text-muted);
+      margin-top: 10px;
+      line-height: 1.45;
+    }
+
+    /* =========================================================================
+       Module 2: Two-Key Interactive Lab
+       ========================================================================= */
+    .key-explainer {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .key-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px;
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .key-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .key-icon.pub {
+      background: var(--indigo-soft);
+      color: var(--indigo);
+    }
+
+    .key-icon.priv {
+      background: var(--emerald-soft);
+      color: var(--emerald);
+    }
+
+    .key-card h3 {
+      font-size: 0.9rem;
+      margin-bottom: 2px;
+    }
+
+    .key-card p {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .lab-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 20px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .text-input {
+      flex: 1;
+      min-width: 200px;
+      padding: 11px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      font-family: var(--font-sans);
+      font-size: 0.95rem;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .text-input:focus {
+      border-color: var(--indigo);
+      box-shadow: 0 0 0 3px rgba(67, 56, 202, 0.12);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-sans);
+      font-size: 0.9rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      white-space: nowrap;
+    }
+
+    .btn-primary {
+      background: var(--indigo);
+      color: #FFFFFF;
+    }
+
+    .btn-primary:hover {
+      background: var(--indigo-hover);
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--indigo);
+      color: var(--indigo);
+    }
+
+    .btn-emerald {
+      background: var(--emerald);
+      color: #FFFFFF;
+    }
+
+    .btn-emerald:hover {
+      background: #047857;
+    }
+
+    .cipher-stage {
+      margin-top: 18px;
+      padding-top: 18px;
+      border-top: 1px dashed var(--border-strong);
+      display: none;
+      animation: fadeIn 0.3s ease;
+    }
+
+    .cipher-stage.visible {
+      display: block;
+    }
+
+    .cipher-label {
+      font-size: 0.76rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .cipher-output {
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      background: #1C1B18;
+      color: #A5B4FC;
+      padding: 14px 16px;
+      border-radius: var(--radius-sm);
+      word-break: break-all;
+      letter-spacing: 0.03em;
+      margin-bottom: 14px;
+    }
+
+    .decrypt-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .feedback-banner {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 0.88rem;
+      font-weight: 500;
+      display: none;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .feedback-banner.error {
+      display: flex;
+      background: var(--crimson-soft);
+      color: #991B1B;
+      border: 1px solid #FECACA;
+    }
+
+    .feedback-banner.success {
+      display: flex;
+      background: var(--emerald-soft);
+      color: #065F46;
+      border: 1px solid #A7F3D0;
+    }
+
+    .shake {
+      animation: shake 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    }
+
+    @keyframes shake {
+      10%, 90% { transform: translateX(-3px); }
+      20%, 80% { transform: translateX(4px); }
+      30%, 50%, 70% { transform: translateX(-5px); }
+      40%, 60% { transform: translateX(5px); }
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* =========================================================================
+       Module 3: Diffie-Hellman Color Lab
+       ========================================================================= */
+    .dh-controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+
+    .picker-group {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+    }
+
+    .picker-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .swatch-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .swatch-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 3px solid transparent;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+      box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+    }
+
+    .swatch-btn:hover {
+      transform: scale(1.1);
+    }
+
+    .swatch-btn.selected {
+      border-color: var(--text);
+      transform: scale(1.1);
+      box-shadow: 0 0 0 2px #FFFFFF inset;
+    }
+
+    .dh-pipeline {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    @media (max-width: 680px) {
+      .dh-pipeline {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .dh-col {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .dh-col-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .dh-step {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+    }
+
+    .dh-step-label {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+
+    .mix-equation {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      flex-shrink: 0;
+      transition: background-color 0.25s ease;
+    }
+
+    .dot.lg {
+      width: 32px;
+      height: 32px;
+      border-width: 2px;
+    }
+
+    .op {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      font-weight: 700;
+    }
+
+    .hex-pill {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      background: var(--surface-subtle);
+      padding: 2px 7px;
+      border-radius: 6px;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .eve-box {
+      background: var(--amber-soft);
+      border: 1px dashed #F59E0B;
+      border-radius: var(--radius-md);
+      padding: 16px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      min-width: 155px;
+      gap: 10px;
+    }
+
+    .eve-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #92400E;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .eve-sees {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .eve-note {
+      font-size: 0.76rem;
+      color: #92400E;
+      line-height: 1.4;
+      max-width: 170px;
+    }
+
+    .match-banner {
+      margin-top: 16px;
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      background: var(--emerald-soft);
+      border: 1px solid #A7F3D0;
+      color: #065F46;
+      font-size: 0.88rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    /* =========================================================================
+       Module 4: Interactive Quiz
+       ========================================================================= */
+    .quiz-header-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .score-pill {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 700;
+      background: var(--indigo-soft);
+      color: var(--indigo);
+      padding: 5px 12px;
+      border-radius: 999px;
+    }
+
+    .question-block {
+      margin-bottom: 22px;
+      padding: 18px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+
+    .question-text {
+      font-weight: 700;
+      font-size: 0.96rem;
+      margin-bottom: 12px;
+      color: var(--text);
+    }
+
+    .options-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .option-btn {
+      text-align: left;
+      padding: 11px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .option-btn:hover:not(:disabled) {
+      border-color: var(--indigo);
+      background: var(--indigo-soft);
+    }
+
+    .option-btn:disabled {
+      cursor: default;
+    }
+
+    .option-btn.correct {
+      border-color: var(--emerald);
+      background: var(--emerald-soft);
+      color: #065F46;
+      font-weight: 600;
+    }
+
+    .option-btn.wrong {
+      border-color: var(--crimson);
+      background: var(--crimson-soft);
+      color: #991B1B;
+    }
+
+    .q-explain {
+      margin-top: 10px;
+      font-size: 0.85rem;
+      line-height: 1.45;
+      color: var(--text-muted);
+      display: none;
+    }
+
+    .q-explain.visible {
+      display: block;
+      animation: fadeIn 0.25s ease;
+    }
+
+    .summary-card {
+      display: none;
+      margin-top: 20px;
+      padding: 24px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, #EEF2FF 0%, #ECFDF5 100%);
+      border: 1px solid #C7D2FE;
+      text-align: center;
+    }
+
+    .summary-card.visible {
+      display: block;
+      animation: fadeIn 0.35s ease;
+    }
+
+    .summary-card h3 {
+      font-size: 1.25rem;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+
+    .summary-card p {
+      font-size: 0.92rem;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 600px) {
+      .module-card {
+        padding: 22px 18px;
+      }
+      .nav-inner {
+        padding: 10px 14px;
+      }
+      .step-pill span.pill-label {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Sticky Top Progress & Navigation -->
+  <nav class="top-nav" aria-label="Course progress">
+    <div class="nav-inner">
+      <a href="#top" class="nav-brand">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        <span>Crypto in 5 Mins</span>
+      </a>
+      <div class="step-pills" id="stepPills">
+        <a href="#mod-1" class="step-pill active" data-step="1">1 <span class="pill-label">Paradox</span></a>
+        <a href="#mod-2" class="step-pill" data-step="2">2 <span class="pill-label">Two Keys</span></a>
+        <a href="#mod-3" class="step-pill" data-step="3">3 <span class="pill-label">Color Lab</span></a>
+        <a href="#mod-4" class="step-pill" data-step="4">4 <span class="pill-label">Quiz</span></a>
+      </div>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+  </nav>
+
+  <main class="container" id="top">
+    <!-- Hero Header -->
+    <header class="hero">
+      <div class="eyebrow">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polyline points="12 6 12 12 16 14"></polyline>
+        </svg>
+        Interactive Micro-Course &bull; 5 Minutes
+      </div>
+      <h1>How Secrets Travel Safely</h1>
+      <p>Every time you see the padlock in your browser, your device solves a seemingly impossible puzzle: talking privately to a stranger in a crowded room. Here is how Public-Key Cryptography &amp; HTTPS actually work.</p>
+    </header>
+
+    <!-- =====================================================================
+         MODULE 1: THE PARADOX
+         ===================================================================== -->
+    <section class="module-card" id="mod-1" data-module="1">
+      <div class="module-header">
+        <span class="module-num">Module 01</span>
+        <span class="module-tag">1 min read</span>
+      </div>
+      <h2>The Paradox: Why Passwords Aren't Enough</h2>
+      <p class="prose">
+        Suppose you're on public café Wi-Fi and want to send your credit card to a store you've never visited. You could lock your message in a box with a secret password—that's <strong>Symmetric Encryption</strong>.
+      </p>
+      <p class="prose">
+        The catch? <strong>How do you send the store the password?</strong> If you send it over the same Wi-Fi, anyone eavesdropping copies the key and unlocks every message you send. To fix this, modern internet security uses <strong>Asymmetric Encryption</strong>: two mathematically linked keys instead of one.
+      </p>
+
+      <div class="diagram-grid">
+        <!-- Symmetric Diagram -->
+        <div class="diagram-panel">
+          <div class="diagram-title">
+            <span>Symmetric (1 Shared Key)</span>
+            <span class="badge-risk">Interceptable</span>
+          </div>
+          <svg viewBox="0 0 300 105" width="100%" height="auto" role="img" aria-label="Symmetric encryption diagram">
+            <!-- You -->
+            <rect x="8" y="34" width="54" height="36" rx="8" fill="#FFFFFF" stroke="#D4CFC6" stroke-width="1.5"/>
+            <text x="35" y="56" text-anchor="middle" font-size="11" font-weight="600" fill="#1C1B18">You</text>
+            <!-- Server -->
+            <rect x="238" y="34" width="54" height="36" rx="8" fill="#FFFFFF" stroke="#D4CFC6" stroke-width="1.5"/>
+            <text x="265" y="56" text-anchor="middle" font-size="11" font-weight="600" fill="#1C1B18">Server</text>
+            <!-- Line -->
+            <line x1="66" y1="52" x2="230" y2="52" stroke="#D4CFC6" stroke-width="2" stroke-dasharray="4 4"/>
+            <!-- Key in transit -->
+            <rect x="116" y="37" width="68" height="30" rx="6" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+            <text x="150" y="56" text-anchor="middle" font-size="10.5" font-weight="700" fill="#DC2626">Same Key</text>
+            <!-- Eavesdropper -->
+            <path d="M150 72 L150 86" stroke="#DC2626" stroke-width="1.5"/>
+            <text x="150" y="99" text-anchor="middle" font-size="10" font-weight="600" fill="#DC2626">Eve copies key in transit!</text>
+          </svg>
+          <p class="diagram-caption">Fast and simple, but useless if you don't already share the key beforehand.</p>
+        </div>
+
+        <!-- Asymmetric Diagram -->
+        <div class="diagram-panel highlight">
+          <div class="diagram-title">
+            <span>Asymmetric (2 Linked Keys)</span>
+            <span class="badge-safe">Safe in Public</span>
+          </div>
+          <svg viewBox="0 0 300 105" width="100%" height="auto" role="img" aria-label="Asymmetric encryption diagram">
+            <!-- You -->
+            <rect x="8" y="34" width="54" height="36" rx="8" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1.5"/>
+            <text x="35" y="56" text-anchor="middle" font-size="11" font-weight="600" fill="#1C1B18">You</text>
+            <!-- Server -->
+            <rect x="238" y="34" width="54" height="36" rx="8" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1.5"/>
+            <text x="265" y="56" text-anchor="middle" font-size="11" font-weight="600" fill="#1C1B18">Server</text>
+            <!-- Line -->
+            <line x1="66" y1="52" x2="230" y2="52" stroke="#4338CA" stroke-width="2"/>
+            <!-- Locked Box -->
+            <rect x="108" y="37" width="84" height="30" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+            <text x="150" y="56" text-anchor="middle" font-size="10.5" font-weight="700" fill="#4338CA">Locked Data</text>
+            <!-- Labels -->
+            <text x="35" y="24" text-anchor="middle" font-size="9.5" font-weight="600" fill="#4338CA">Public Key</text>
+            <text x="265" y="24" text-anchor="middle" font-size="9.5" font-weight="600" fill="#059669">Private Key</text>
+            <text x="150" y="96" text-anchor="middle" font-size="10" font-weight="600" fill="#059669">Private key never leaves the server</text>
+          </svg>
+          <p class="diagram-caption">Anyone can lock a message with the Public Key; only the Private Key can unlock it.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         MODULE 2: THE TWO-KEY TRICK (INTERACTIVE LAB)
+         ===================================================================== -->
+    <section class="module-card" id="mod-2" data-module="2">
+      <div class="module-header">
+        <span class="module-num">Module 02</span>
+        <span class="module-tag">Interactive Lab</span>
+      </div>
+      <h2>The Two-Key Trick</h2>
+      <p class="prose">
+        Think of a <strong>Public Key</strong> as an open padlock you hand out to everyone—anyone can snap it shut on a box. Your <strong>Private Key</strong> is the only physical key that opens it. Try locking a message for Bob below.
+      </p>
+
+      <div class="key-explainer">
+        <div class="key-card">
+          <div class="key-icon pub">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+            </svg>
+          </div>
+          <div>
+            <h3>Public Key</h3>
+            <p>Shared openly with the world. Can <strong>only lock</strong> (encrypt) data.</p>
+          </div>
+        </div>
+        <div class="key-card">
+          <div class="key-icon priv">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+            </svg>
+          </div>
+          <div>
+            <h3>Private Key</h3>
+            <p>Kept strictly secret by Bob. The <strong>only key</strong> that can unlock it.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="lab-box">
+        <div class="input-row">
+          <input type="text" id="secretInput" class="text-input" value="Meet at 8pm" maxlength="64" aria-label="Secret message to encrypt" placeholder="Type a short secret...">
+          <button type="button" class="btn btn-primary" id="encryptBtn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            Lock with Bob's Public Key
+          </button>
+        </div>
+
+        <div class="cipher-stage" id="cipherStage">
+          <div class="cipher-label">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <polyline points="16 18 22 12 16 6"></polyline>
+              <polyline points="8 6 2 12 8 18"></polyline>
+            </svg>
+            Encrypted Ciphertext (Safe to send over public Wi-Fi)
+          </div>
+          <div class="cipher-output" id="cipherOutput"></div>
+
+          <div class="decrypt-actions">
+            <button type="button" class="btn btn-secondary" id="tryPublicBtn">
+              Try Bob's Public Key
+            </button>
+            <button type="button" class="btn btn-emerald" id="usePrivateBtn">
+              Use Bob's Private Key
+            </button>
+          </div>
+
+          <div class="feedback-banner" id="labFeedback" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         MODULE 3: DIFFIE-HELLMAN COLOR LAB
+         ===================================================================== -->
+    <section class="module-card" id="mod-3" data-module="3">
+      <div class="module-header">
+        <span class="module-num">Module 03</span>
+        <span class="module-tag">Interactive Color Lab</span>
+      </div>
+      <h2>Mixing Secrets in Public (Diffie-Hellman)</h2>
+      <p class="prose">
+        Public-key encryption is mathematically heavy, so HTTPS uses a clever trick called <strong>Diffie-Hellman</strong> to agree on a fast shared secret in plain sight. Think of it like mixing paint: <strong>mixing two colors is effortless, but un-mixing them is practically impossible.</strong>
+      </p>
+
+      <!-- Color Pickers -->
+      <div class="dh-controls">
+        <div class="picker-group">
+          <div class="picker-label">
+            <span>Public Base Color</span>
+            <span class="hex-pill" id="pubHex">#F59E0B</span>
+          </div>
+          <div class="swatch-row" id="pubSwatches"></div>
+        </div>
+
+        <div class="picker-group">
+          <div class="picker-label">
+            <span>Alice's Secret</span>
+            <span class="hex-pill" id="aliceHex">#EF4444</span>
+          </div>
+          <div class="swatch-row" id="aliceSwatches"></div>
+        </div>
+
+        <div class="picker-group">
+          <div class="picker-label">
+            <span>Bob's Secret</span>
+            <span class="hex-pill" id="bobHex">#3B82F6</span>
+          </div>
+          <div class="swatch-row" id="bobSwatches"></div>
+        </div>
+      </div>
+
+      <!-- Live Pipeline -->
+      <div class="dh-pipeline">
+        <!-- Alice Column -->
+        <div class="dh-col">
+          <div class="dh-col-title">
+            <span>Alice (Browser)</span>
+            <span style="font-size:0.75rem;color:var(--text-muted)">Private</span>
+          </div>
+          <div class="dh-step">
+            <div class="dh-step-label">1. Mix Public + Alice's Secret &rarr; Send A</div>
+            <div class="mix-equation">
+              <span class="dot" id="aPubDot" title="Public Base"></span>
+              <span class="op">+</span>
+              <span class="dot" id="aSecDot" title="Alice's Secret"></span>
+              <span class="op">=</span>
+              <span class="dot lg" id="mixADot" title="Mixture A"></span>
+              <span class="hex-pill" id="mixAHex"></span>
+            </div>
+          </div>
+          <div class="dh-step">
+            <div class="dh-step-label">3. Add Alice's Secret to Bob's Mixture B</div>
+            <div class="mix-equation">
+              <span class="dot" id="aRecvBDot" title="Mixture B"></span>
+              <span class="op">+</span>
+              <span class="dot" id="aSecDot2" title="Alice's Secret"></span>
+              <span class="op">=</span>
+              <span class="dot lg" id="aliceFinalDot" title="Shared Secret"></span>
+              <span class="hex-pill" id="aliceFinalHex"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Eve Column -->
+        <div class="eve-box">
+          <div class="eve-title">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            Eve (Public Wi-Fi)
+          </div>
+          <div class="eve-sees">
+            <span class="dot" id="evePubDot" title="Public Base"></span>
+            <span class="dot" id="eveMixADot" title="Mixture A"></span>
+            <span class="dot" id="eveMixBDot" title="Mixture B"></span>
+          </div>
+          <p class="eve-note">
+            Eve sees the Public color, Mixture A, and Mixture B—but she <strong>can't un-mix</strong> them to extract Alice's or Bob's private colors.
+          </p>
+        </div>
+
+        <!-- Bob Column -->
+        <div class="dh-col">
+          <div class="dh-col-title">
+            <span>Bob (Server)</span>
+            <span style="font-size:0.75rem;color:var(--text-muted)">Private</span>
+          </div>
+          <div class="dh-step">
+            <div class="dh-step-label">2. Mix Public + Bob's Secret &rarr; Send B</div>
+            <div class="mix-equation">
+              <span class="dot" id="bPubDot" title="Public Base"></span>
+              <span class="op">+</span>
+              <span class="dot" id="bSecDot" title="Bob's Secret"></span>
+              <span class="op">=</span>
+              <span class="dot lg" id="mixBDot" title="Mixture B"></span>
+              <span class="hex-pill" id="mixBHex"></span>
+            </div>
+          </div>
+          <div class="dh-step">
+            <div class="dh-step-label">4. Add Bob's Secret to Alice's Mixture A</div>
+            <div class="mix-equation">
+              <span class="dot" id="bRecvADot" title="Mixture A"></span>
+              <span class="op">+</span>
+              <span class="dot" id="bSecDot2" title="Bob's Secret"></span>
+              <span class="op">=</span>
+              <span class="dot lg" id="bobFinalDot" title="Shared Secret"></span>
+              <span class="hex-pill" id="bobFinalHex"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="match-banner">
+        <span><strong>Shared Secret Matched!</strong> Both sides arrived at the exact same color without ever sending it.</span>
+        <span style="display:inline-flex;align-items:center;gap:8px;">
+          <span class="dot" id="matchDot"></span>
+          <span class="hex-pill" id="matchHex"></span>
+        </span>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         MODULE 4: QUICK CHECK (3-QUESTION QUIZ)
+         ===================================================================== -->
+    <section class="module-card" id="mod-4" data-module="4">
+      <div class="module-header">
+        <span class="module-num">Module 04</span>
+        <span class="module-tag">Quick Check</span>
+      </div>
+      <div class="quiz-header-bar">
+        <h2 style="margin-bottom:0;">Test Your Intuition</h2>
+        <span class="score-pill" id="scorePill">Score: 0 / 3</span>
+      </div>
+
+      <div id="quizContainer"></div>
+
+      <div class="summary-card" id="summaryCard">
+        <h3 id="summaryTitle">Course Complete!</h3>
+        <p id="summaryText"></p>
+        <button type="button" class="btn btn-primary" id="resetCourseBtn">Reset Course</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =======================================================================
+         1. Sticky Progress Bar & Active Module Tracking
+         ======================================================================= */
+      const stepPills = document.querySelectorAll('.step-pill');
+      const progressFill = document.getElementById('progressFill');
+      const modules = document.querySelectorAll('.module-card');
+      const visitedSteps = new Set([1]);
+
+      function updateProgressUI(activeStep) {
+        visitedSteps.add(activeStep);
+        const maxVisited = Math.max(...visitedSteps);
+        const pct = (maxVisited / 4) * 100;
+        progressFill.style.width = pct + '%';
+
+        stepPills.forEach((pill) => {
+          const step = Number(pill.dataset.step);
+          pill.classList.toggle('active', step === activeStep);
+          pill.classList.toggle('done', visitedSteps.has(step) && step !== activeStep);
+        });
+      }
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              const modNum = Number(entry.target.dataset.module);
+              updateProgressUI(modNum);
+            }
+          });
+        },
+        { rootMargin: '-25% 0px -55% 0px', threshold: 0.05 }
+      );
+
+      modules.forEach((mod) => observer.observe(mod));
+
+      /* =======================================================================
+         2. Module 2: Two-Key Interactive Lab
+         ======================================================================= */
+      const secretInput = document.getElementById('secretInput');
+      const encryptBtn = document.getElementById('encryptBtn');
+      const cipherStage = document.getElementById('cipherStage');
+      const cipherOutput = document.getElementById('cipherOutput');
+      const tryPublicBtn = document.getElementById('tryPublicBtn');
+      const usePrivateBtn = document.getElementById('usePrivateBtn');
+      const labFeedback = document.getElementById('labFeedback');
+
+      let storedPlaintext = '';
+
+      function generateRealisticCiphertext(text) {
+        // Deterministic pseudo-random scramble + base64-like hex representation
+        let seed = 2166136261;
+        for (let i = 0; i < text.length; i++) {
+          seed ^= text.charCodeAt(i);
+          seed = Math.imul(seed, 16777619);
+        }
+        const bytes = [];
+        for (let i = 0; i < 24; i++) {
+          seed = Math.imul(seed ^ (seed >>> 15), 2246822507);
+          seed = Math.imul(seed ^ (seed >>> 13), 3266489909);
+          bytes.push(((seed >>> 0) & 0xff).toString(16).padStart(2, '0'));
+        }
+        return '0x' + bytes.join('').match(/.{1,4}/g).join(' ');
+      }
+
+      encryptBtn.addEventListener('click', () => {
+        const msg = secretInput.value.trim() || 'Meet at 8pm';
+        secretInput.value = msg;
+        storedPlaintext = msg;
+        cipherOutput.textContent = generateRealisticCiphertext(msg);
+        cipherStage.classList.add('visible');
+        labFeedback.className = 'feedback-banner';
+        labFeedback.textContent = '';
+      });
+
+      tryPublicBtn.addEventListener('click', () => {
+        tryPublicBtn.classList.remove('shake');
+        void tryPublicBtn.offsetWidth; // trigger reflow for animation
+        tryPublicBtn.classList.add('shake');
+        labFeedback.className = 'feedback-banner error';
+        labFeedback.innerHTML =
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>' +
+          '<span><strong>Nope!</strong> A public key can only lock, never unlock.</span>';
+      });
+
+      usePrivateBtn.addEventListener('click', () => {
+        labFeedback.className = 'feedback-banner success';
+        labFeedback.innerHTML =
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>' +
+          '<span><strong>Unlocked!</strong> Original message: <code style="font-family:var(--font-mono);background:#D1FAE5;padding:2px 6px;border-radius:4px;">' +
+          escapeHtml(storedPlaintext) +
+          '</code></span>';
+      });
+
+      function escapeHtml(str) {
+        return str.replace(/[&<>"']/g, (ch) => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[ch]));
+      }
+
+      /* =======================================================================
+         3. Module 3: Diffie-Hellman Color Lab
+         ======================================================================= */
+      const palettes = {
+        pub: ['#F59E0B', '#10B981', '#8B5CF6'],
+        alice: ['#EF4444', '#EC4899', '#F97316'],
+        bob: ['#3B82F6', '#06B6D4', '#6366F1']
+      };
+
+      const dhState = {
+        pub: palettes.pub[0],
+        alice: palettes.alice[0],
+        bob: palettes.bob[0]
+      };
+
+      function hexToRgb(hex) {
+        const n = parseInt(hex.slice(1), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+
+      function rgbToHex(r, g, b) {
+        return (
+          '#' +
+          [r, g, b]
+            .map((v) => Math.round(v).toString(16).padStart(2, '0'))
+            .join('')
+            .toUpperCase()
+        );
+      }
+
+      function mixColors(hexList) {
+        const rgbs = hexList.map(hexToRgb);
+        const count = rgbs.length;
+        const r = rgbs.reduce((s, c) => s + c[0], 0) / count;
+        const g = rgbs.reduce((s, c) => s + c[1], 0) / count;
+        const b = rgbs.reduce((s, c) => s + c[2], 0) / count;
+        return rgbToHex(r, g, b);
+      }
+
+      function renderSwatches(containerId, key) {
+        const el = document.getElementById(containerId);
+        el.innerHTML = '';
+        palettes[key].forEach((hex) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'swatch-btn' + (dhState[key] === hex ? ' selected' : '');
+          btn.style.backgroundColor = hex;
+          btn.setAttribute('aria-label', `Select color ${hex}`);
+          btn.addEventListener('click', () => {
+            dhState[key] = hex;
+            renderSwatches(containerId, key);
+            updateDiffieHellman();
+          });
+          el.appendChild(btn);
+        });
+      }
+
+      function setDot(id, hex) {
+        document.getElementById(id).style.backgroundColor = hex;
+      }
+
+      function updateDiffieHellman() {
+        const mixA = mixColors([dhState.pub, dhState.alice]);
+        const mixB = mixColors([dhState.pub, dhState.bob]);
+        // Equal-weight 3-way mix guarantees Alice and Bob arrive at the exact same final color
+        const shared = mixColors([dhState.pub, dhState.alice, dhState.bob]);
+
+        document.getElementById('pubHex').textContent = dhState.pub;
+        document.getElementById('aliceHex').textContent = dhState.alice;
+        document.getElementById('bobHex').textContent = dhState.bob;
+
+        // Alice
+        setDot('aPubDot', dhState.pub);
+        setDot('aSecDot', dhState.alice);
+        setDot('mixADot', mixA);
+        document.getElementById('mixAHex').textContent = mixA;
+
+        setDot('aRecvBDot', mixB);
+        setDot('aSecDot2', dhState.alice);
+        setDot('aliceFinalDot', shared);
+        document.getElementById('aliceFinalHex').textContent = shared;
+
+        // Eve
+        setDot('evePubDot', dhState.pub);
+        setDot('eveMixADot', mixA);
+        setDot('eveMixBDot', mixB);
+
+        // Bob
+        setDot('bPubDot', dhState.pub);
+        setDot('bSecDot', dhState.bob);
+        setDot('mixBDot', mixB);
+        document.getElementById('mixBHex').textContent = mixB;
+
+        setDot('bRecvADot', mixA);
+        setDot('bSecDot2', dhState.bob);
+        setDot('bobFinalDot', shared);
+        document.getElementById('bobFinalHex').textContent = shared;
+
+        // Match banner
+        setDot('matchDot', shared);
+        document.getElementById('matchHex').textContent = shared;
+      }
+
+      renderSwatches('pubSwatches', 'pub');
+      renderSwatches('aliceSwatches', 'alice');
+      renderSwatches('bobSwatches', 'bob');
+      updateDiffieHellman();
+
+      /* =======================================================================
+         4. Module 4: 3-Question Interactive Quiz
+         ======================================================================= */
+      const quizData = [
+        {
+          q: '1. You want to send a private message to Bob. Which key do you use to lock (encrypt) it?',
+          options: [
+            "Bob's Public Key",
+            "Bob's Private Key",
+            'Your own Private Key'
+          ],
+          answer: 0,
+          explain: "Correct! Anyone can lock a message using Bob's Public Key, and only Bob's Private Key can unlock it."
+        },
+        {
+          q: '2. In the Diffie-Hellman color lab, why can’t Eve recreate the final shared secret?',
+          options: [
+            'Eve cannot see the Public Base Color.',
+            'She can see the mixtures, but she cannot un-mix them to find Alice’s or Bob’s private colors.',
+            'Alice and Bob send the final secret in a hidden email.'
+          ],
+          answer: 1,
+          explain: 'Exactly! Mixing is a one-way trapdoor: easy to combine, practically impossible to reverse.'
+        },
+        {
+          q: '3. How does HTTPS combine both tricks for fast, secure browsing?',
+          options: [
+            'It only uses asymmetric encryption for every single image and video.',
+            'It uses asymmetric crypto / Diffie-Hellman to safely agree on a fast symmetric session key.',
+            'It asks the user to type a shared password before loading any website.'
+          ],
+          answer: 1,
+          explain: 'Spot on! HTTPS uses asymmetric math during the handshake to agree on a shared key, then switches to blazing-fast symmetric encryption for the rest of your visit.'
+        }
+      ];
+
+      const quizContainer = document.getElementById('quizContainer');
+      const scorePill = document.getElementById('scorePill');
+      const summaryCard = document.getElementById('summaryCard');
+      const summaryTitle = document.getElementById('summaryTitle');
+      const summaryText = document.getElementById('summaryText');
+      const resetCourseBtn = document.getElementById('resetCourseBtn');
+
+      let answeredCount = 0;
+      let score = 0;
+
+      function renderQuiz() {
+        quizContainer.innerHTML = '';
+        answeredCount = 0;
+        score = 0;
+        scorePill.textContent = 'Score: 0 / 3';
+        summaryCard.classList.remove('visible');
+
+        quizData.forEach((item, qIdx) => {
+          const block = document.createElement('div');
+          block.className = 'question-block';
+
+          const qText = document.createElement('div');
+          qText.className = 'question-text';
+          qText.textContent = item.q;
+          block.appendChild(qText);
+
+          const optsList = document.createElement('div');
+          optsList.className = 'options-list';
+
+          const explainEl = document.createElement('div');
+          explainEl.className = 'q-explain';
+
+          item.options.forEach((optText, oIdx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'option-btn';
+            btn.textContent = optText;
+
+            btn.addEventListener('click', () => {
+              const allBtns = optsList.querySelectorAll('.option-btn');
+              allBtns.forEach((b) => (b.disabled = true));
+
+              if (oIdx === item.answer) {
+                btn.classList.add('correct');
+                score++;
+              } else {
+                btn.classList.add('wrong');
+                allBtns[item.answer].classList.add('correct');
+              }
+
+              answeredCount++;
+              scorePill.textContent = `Score: ${score} / ${quizData.length}`;
+              explainEl.textContent = item.explain;
+              explainEl.classList.add('visible');
+
+              if (answeredCount === quizData.length) {
+                showSummary();
+              }
+            });
+
+            optsList.appendChild(btn);
+          });
+
+          block.appendChild(optsList);
+          block.appendChild(explainEl);
+          quizContainer.appendChild(block);
+        });
+      }
+
+      function showSummary() {
+        summaryCard.classList.add('visible');
+        if (score === 3) {
+          summaryTitle.textContent = 'Course Complete — 3/3!';
+          summaryText.textContent = 'You now understand the core mechanics behind HTTPS, public-key encryption, and Diffie-Hellman key exchange.';
+        } else {
+          summaryTitle.textContent = `Course Complete — ${score}/3`;
+          summaryText.textContent = 'Nice work! Feel free to review any module above or reset the course to try for a perfect score.';
+        }
+      }
+
+      resetCourseBtn.addEventListener('click', () => {
+        // Reset Quiz
+        renderQuiz();
+        // Reset Module 2
+        secretInput.value = 'Meet at 8pm';
+        cipherStage.classList.remove('visible');
+        labFeedback.className = 'feedback-banner';
+        // Reset Module 3
+        dhState.pub = palettes.pub[0];
+        dhState.alice = palettes.alice[0];
+        dhState.bob = palettes.bob[0];
+        renderSwatches('pubSwatches', 'pub');
+        renderSwatches('aliceSwatches', 'alice');
+        renderSwatches('bobSwatches', 'bob');
+        updateDiffieHellman();
+        // Reset Progress
+        visitedSteps.clear();
+        updateProgressUI(1);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      renderQuiz();
+    })();
+  </script>
+</body>
+</html>

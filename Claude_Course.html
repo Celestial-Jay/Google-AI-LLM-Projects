@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Git without the fog</title>
+<style>
+:root{
+  --bg:#eef2f5; --paper:#fff; --ink:#1b2430; --mute:#5b6674; --line:#d5dce3;
+  --work:#e3a72f; --work-bg:#fbf0d6;
+  --stage:#1e8c8a; --stage-bg:#d8efee;
+  --repo:#4b50c8; --repo-bg:#e2e3f8;
+  --serif:Georgia,"Iowan Old Style","Times New Roman",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 var(--sans)}
+main{max-width:860px;margin:0 auto;padding:48px 20px 80px}
+h1,h2{font-family:var(--serif);line-height:1.15;margin:0}
+h1{font-size:clamp(2.4rem,7vw,3.8rem);letter-spacing:-.02em}
+h2{font-size:1.7rem;margin-bottom:10px}
+p{margin:0 0 14px;max-width:62ch}
+.lede{font-size:1.15rem;color:var(--mute);margin-top:16px}
+section{margin-top:56px}
+code{font-family:var(--mono);font-size:.9em;background:#dfe6ec;padding:1px 6px;border-radius:4px}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px}
+button{font:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid #1b2430;outline-offset:2px}
+.btn{background:var(--ink);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-size:.95rem}
+.btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--ink)}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+
+/* lesson 1 simulator */
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.col{border-radius:10px;padding:12px;min-height:200px}
+.col h3{margin:0 0 2px;font-size:1rem}
+.col small{display:block;color:var(--mute);line-height:1.35;margin-bottom:10px}
+.c-work{background:var(--work-bg);border-top:5px solid var(--work)}
+.c-stage{background:var(--stage-bg);border-top:5px solid var(--stage)}
+.c-repo{background:var(--repo-bg);border-top:5px solid var(--repo)}
+.chip{display:block;width:100%;text-align:left;margin-bottom:8px;padding:8px 10px;border-radius:7px;border:1.5px solid var(--ink);background:#fff;font-family:var(--mono);font-size:.88rem}
+.chip.clean{border-style:dashed;border-color:#9aa5b1;color:#8a95a1;cursor:default}
+.commit{background:#fff;border:1.5px solid var(--repo);border-radius:7px;padding:7px 10px;margin-bottom:8px;font-size:.85rem}
+.commit b{font-family:var(--mono);color:var(--repo)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.say{margin-top:14px;padding:12px 14px;background:#f4f7f9;border-left:4px solid var(--ink);border-radius:0 8px 8px 0;font-size:.95rem;min-height:3.4em}
+.say code{background:#fff}
+
+/* lesson 2 graph */
+.graph{overflow-x:auto;background:#f7f9fb;border-radius:8px;border:1px solid var(--line)}
+.graph svg{display:block;min-width:560px}
+.callout{background:var(--ink);color:#fff;border-radius:12px;padding:18px 20px;margin-top:18px}
+.callout p{margin:0;max-width:none}
+.callout code{background:#2f3b4b;color:#fff}
+
+/* lesson 3 table */
+table{width:100%;border-collapse:collapse;background:var(--paper);border-radius:12px;overflow:hidden;border:1px solid var(--line);font-size:.95rem}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#e3e9ee;font-family:var(--serif)}
+tr:last-child td{border-bottom:0}
+
+/* quiz */
+.q{margin-bottom:20px}
+.q p{font-weight:600;margin-bottom:8px}
+.opts{display:grid;gap:8px}
+.opt{text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:8px;padding:9px 12px}
+.opt:hover:not(:disabled){border-color:var(--ink)}
+.opt.right{background:var(--stage-bg);border-color:var(--stage)}
+.opt.wrong{background:#fbe0dc;border-color:#c4422f}
+.why{font-size:.92rem;color:var(--mute);margin-top:6px;display:none}
+.why.on{display:block}
+#score{font-family:var(--serif);font-size:1.2rem}
+
+@media(max-width:640px){.cols{grid-template-columns:1fr}.col{min-height:0}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>Git without the fog</h1>
+  <p class="lede">Most people memorize Git commands and hope. This 10-minute course gives you the mental model instead: three places your work lives, what a commit really is, and why branches are cheap. Once those click, the commands stop being spells.</p>
+</header>
+
+<section id="l1">
+  <h2>1. Your work lives in three places</h2>
+  <p>This is the idea that confuses nearly everyone. Git doesn't save your files in one step. Changes travel through a working folder, then a staging area, then the repository. Staging is where you decide what goes into the next save.</p>
+  <p>Try it. Click a file to stage it, click a staged file to unstage it, then commit.</p>
+
+  <div class="panel">
+    <div class="cols">
+      <div class="col c-work"><h3>Working folder</h3><small>Files you've edited. Git sees them, but hasn't saved anything yet.</small><div id="work"></div></div>
+      <div class="col c-stage"><h3>Staging area</h3><small>The shopping cart: what will go into the next commit.</small><div id="stage"></div></div>
+      <div class="col c-repo"><h3>Repository</h3><small>Permanent snapshots. This is your history.</small><div id="repo"></div></div>
+    </div>
+    <div class="bar">
+      <button class="btn" id="commit">Commit staged files</button>
+      <button class="btn ghost" id="edit">Edit a file</button>
+      <button class="btn ghost" id="reset">Start over</button>
+    </div>
+    <div class="say" id="say" aria-live="polite"></div>
+  </div>
+</section>
+
+<section id="l2">
+  <h2>2. A commit is a snapshot, and a branch is a sticky note</h2>
+  <p>A commit isn't a list of changes. It's a full snapshot of your project at one moment, plus a link to the commit before it. A branch is nothing more than a label stuck on one commit. That's why creating one is instant: Git copies nothing.</p>
+  <p>Press <b>Commit</b> a few times, create a branch, then commit again and watch which label moves.</p>
+
+  <div class="panel">
+    <div class="graph"><svg id="svg" height="170" role="img" aria-label="Commit graph"></svg></div>
+    <div class="bar">
+      <button class="btn" id="gCommit">Commit</button>
+      <button class="btn ghost" id="gBranch">New branch here</button>
+      <button class="btn ghost" id="gSwitch">Switch branch</button>
+      <button class="btn ghost" id="gReset">Reset</button>
+    </div>
+    <div class="say" id="gSay" aria-live="polite"></div>
+  </div>
+  <div class="callout"><p><b>HEAD</b> means "where I am right now." When you commit, the branch HEAD points to slides forward to the new commit. Other branches stay put.</p></div>
+</section>
+
+<section id="l3">
+  <h2>3. Undo cheat sheet</h2>
+  <p>Almost every Git panic is "I want to go back one step." Find which place your mistake is in, and the fix is obvious.</p>
+  <table>
+    <tr><th>Where the mistake is</th><th>Fix</th></tr>
+    <tr><td>Staged the wrong file</td><td><code>git restore --staged file</code> moves it back to the working folder</td></tr>
+    <tr><td>Edited a file and want the old version</td><td><code>git restore file</code> overwrites your edits with the last commit. This can't be undone.</td></tr>
+    <tr><td>Typo in the last commit message</td><td><code>git commit --amend</code> rewrites it (only before you've pushed)</td></tr>
+    <tr><td>Last commit was a mistake, already shared</td><td><code>git revert HEAD</code> adds a new commit that cancels it out, leaving history intact</td></tr>
+  </table>
+</section>
+
+<section id="quiz">
+  <h2>Check yourself</h2>
+  <div id="qs"></div>
+  <div id="score"></div>
+</section>
+
+</main>
+
+<script>
+/* ---------- Lesson 1: three areas ---------- */
+const NAMES=["index.html","style.css","notes.txt"];
+let files,commits,n1;
+const $=id=>document.getElementById(id);
+function say1(h){$("say").innerHTML=h}
+function init1(){
+  files=NAMES.map(n=>({n,s:"work"}));commits=[];n1=0;
+  say1("Three new files sit in your working folder. Click one to run <code>git add</code>.");
+  draw1();
+}
+function draw1(){
+  for(const [id,state] of [["work","work"],["stage","staged"]]){
+    const box=$(id);box.innerHTML="";
+    files.filter(f=>f.s===state||(id==="work"&&f.s==="clean")).forEach(f=>{
+      const b=document.createElement("button");
+      b.className="chip"+(f.s==="clean"?" clean":"");
+      b.textContent=f.n+(f.s==="clean"?"  (unchanged)":"");
+      if(f.s!=="clean")b.onclick=()=>toggle(f);
+      else b.tabIndex=-1;
+      box.appendChild(b);
+    });
+  }
+  $("repo").innerHTML=commits.slice().reverse().map(c=>
+    `<div class="commit"><b>${c.id}</b> ${c.files.join(", ")}</div>`).join("");
+  $("commit").disabled=!files.some(f=>f.s==="staged");
+  $("edit").disabled=!files.some(f=>f.s==="clean");
+}
+function toggle(f){
+  if(f.s==="work"){f.s="staged";say1(`<code>git add ${f.n}</code> copied the file into the staging area. It isn't saved yet. Staging lets you pick exactly which changes belong together.`)}
+  else{f.s="work";say1(`<code>git restore --staged ${f.n}</code> took it back out. Nothing was lost; your edits are still in the working folder.`)}
+  draw1();
+}
+$("commit").onclick=()=>{
+  const st=files.filter(f=>f.s==="staged");
+  const id=(Math.random().toString(16)+"000000").slice(2,9);
+  commits.push({id,files:st.map(f=>f.n)});
+  st.forEach(f=>f.s="clean");
+  const left=files.filter(f=>f.s==="work").length;
+  say1(`<code>git commit</code> saved a snapshot (<code>${id}</code>) containing only the staged files.`+(left?` The ${left} file${left>1?"s":""} still in the working folder weren't included. That's the point of staging.`:" Everything is now safely in history."));
+  draw1();
+};
+$("edit").onclick=()=>{
+  const c=files.filter(f=>f.s==="clean");
+  const f=c[Math.floor(Math.random()*c.length)];
+  f.s="work";
+  say1(`You edited <code>${f.n}</code>. Git noticed the difference from the last commit, so it's back in the working folder, waiting to be staged.`);
+  draw1();
+};
+$("reset").onclick=init1;
+init1();
+
+/* ---------- Lesson 2: commit graph ---------- */
+let G;
+const LANES=["main","feature","fix","idea"];
+const COLORS=["#4b50c8","#1e8c8a","#c4422f","#b07d0d"];
+function initG(){
+  G={c:[{id:0,p:null,lane:0}],br:{main:0},order:["main"],head:"main"};
+  $("gSay").innerHTML="One commit, one label. <code>main</code> points at it, and HEAD points at <code>main</code>.";
+  drawG();
+}
+function drawG(){
+  const svg=$("svg"),X=i=>40+i*64,Y=l=>35+l*38;
+  svg.setAttribute("width",Math.max(560,X(G.c.length)+60));
+  let s="";
+  G.c.forEach((c,i)=>{if(c.p!==null)s+=`<line x1="${X(c.p)}" y1="${Y(G.c[c.p].lane)}" x2="${X(i)}" y2="${Y(c.lane)}" stroke="#9aa5b1" stroke-width="2.5"/>`});
+  G.c.forEach((c,i)=>{s+=`<circle cx="${X(i)}" cy="${Y(c.lane)}" r="11" fill="${COLORS[c.lane]}" stroke="#fff" stroke-width="3"/>`});
+  G.order.forEach(b=>{
+    const t=G.br[b],c=G.c[t],lane=LANES.indexOf(b),x=X(t),y=Y(c.lane);
+    const here=G.head===b;
+    const stack=G.order.filter(o=>G.br[o]===t).indexOf(b);
+    const w=b.length*8+(here?58:20);
+    s+=`<g transform="translate(${x-w/2},${y+16+stack*22})"><rect width="${w}" height="19" rx="9" fill="${COLORS[lane]}"/><text x="${w/2}" y="13.5" fill="#fff" font-size="12" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">${here?"HEAD → ":""}${b}</text></g>`;
+  });
+  svg.innerHTML=s;
+}
+$("gCommit").onclick=()=>{
+  const lane=LANES.indexOf(G.head);
+  G.c.push({id:G.c.length,p:G.br[G.head],lane});
+  G.br[G.head]=G.c.length-1;
+  $("gSay").innerHTML=`New commit created. Its parent is the old tip, and <code>${G.head}</code> slid forward to it. ${G.order.length>1?"Other branches didn't move.":""}`;
+  drawG();
+};
+$("gBranch").onclick=()=>{
+  const nb=LANES.find(l=>!(l in G.br));
+  if(!nb){$("gSay").textContent="That's all four labels for this demo. Try Switch branch.";return}
+  G.br[nb]=G.br[G.head];G.order.push(nb);G.head=nb;
+  $("gSay").innerHTML=`<code>git switch -c ${nb}</code> just stuck a new label on the current commit and moved HEAD to it. No files were copied. Commit now and only <code>${nb}</code> moves.`;
+  drawG();
+};
+$("gSwitch").onclick=()=>{
+  if(G.order.length<2){$("gSay").textContent="Create a branch first; there's only main so far.";return}
+  G.head=G.order[(G.order.indexOf(G.head)+1)%G.order.length];
+  $("gSay").innerHTML=`<code>git switch ${G.head}</code> moved HEAD. In a real project, your files would now change to match that commit.`;
+  drawG();
+};
+$("gReset").onclick=initG;
+initG();
+
+/* ---------- Quiz ---------- */
+const Q=[
+ {q:"You edited three files but only want two in your next commit. What do you do?",
+  o:["Commit everything and delete the extra change later","Stage only the two files, then commit","Create a new branch for the third file"],a:1,
+  w:"Staging exists for exactly this: you choose what goes into each snapshot."},
+ {q:"What is a branch, technically?",
+  o:["A full copy of your project folder","A movable label pointing at one commit","A list of every change you've made"],a:1,
+  w:"Just a pointer. That's why branches are instant and free."},
+ {q:"You ran git add on the wrong file. Your edits are fine. Which is safest?",
+  o:["git restore --staged file","git restore file","git revert HEAD"],a:0,
+  w:"Unstaging only moves the file back. Plain git restore would throw away your edits."}
+];
+let right=0,done=0;
+$("qs").innerHTML=Q.map((x,i)=>`<div class="q"><p>${x.q}</p><div class="opts">${x.o.map((t,j)=>`<button class="opt" data-q="${i}" data-j="${j}">${t}</button>`).join("")}</div><div class="why" id="w${i}"></div></div>`).join("");
+document.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{
+  const i=+b.dataset.q,j=+b.dataset.j,x=Q[i];
+  document.querySelectorAll(`[data-q="${i}"]`).forEach(o=>{o.disabled=true;if(+o.dataset.j===x.a)o.classList.add("right")});
+  if(j!==x.a)b.classList.add("wrong");else right++;
+  const w=$("w"+i);w.textContent=(j===x.a?"Correct. ":"Not quite. ")+x.w;w.classList.add("on");
+  if(++done===Q.length)$("score").textContent=`You got ${right} of ${Q.length}. `+(right===3?"You've got the model. Everything else in Git builds on it.":"Re-run the lesson 1 and 2 demos once more and it'll settle.");
+});
+</script>
+</body>
+</html>
